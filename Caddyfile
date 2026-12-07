@@ -1,0 +1,16 @@
+{
+	storage file_system {
+		root "{$CADDY_STORAGE_ROOT}"
+	}
+}
+
+inkandroll.ru {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:{$DND_API_PORT}
+
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}

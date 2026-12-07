@@ -13,21 +13,25 @@ npm run dev -- --host 127.0.0.1 --port 3000
 
 Откройте `http://127.0.0.1:3000`. Для комнаты `demo` в development доступны ключи `gm-key` и `player-key`. API слушает порт `3001`, Vite проксирует к нему `/api`, `/mock-sheet` и `/socket.io`.
 
-### Production
+### Self-hosted production: `inkandroll.ru`
 
 ```bash
-npm run build:app:docker
-npm run dev:server
+npx --yes pnpm@11.28.12 build:app:docker
+npm run start:selfhosted
 ```
 
-Перед запуском с `NODE_ENV=production` обязательны:
+`start:selfhosted` запускает production API и локальный Caddy одной командой. Node слушает только `127.0.0.1:3001`; Caddy раздаёт приложение по HTTPS и автоматически запрашивает сертификат. Для получения сертификата DNS `inkandroll.ru` должен указывать на внешний IP устройства, а входящие TCP-порты `80` и `443` должны быть доступны снаружи.
+
+Локальные секреты находятся в `.env.production.local`, который игнорируется Git. Пример всех параметров — `selfhosted.config.example`. Обязательные настройки:
 
 - `DND_GM_KEY` и `DND_PLAYER_KEY` — разные секретные ключи входа;
 - `DND_COLLAB_KEY` — ровно 22 символа для шифрования сцены;
-- `DND_SHEET_URL_TEMPLATE` — URL листа с плейсхолдером `{characterId}` на зарегистрированном sheet-origin;
-- при необходимости `DND_API_HOST`, `DND_API_PORT` и `DND_DATA_FILE`.
+- `DND_SHEET_URL_TEMPLATE` — живой URL LSS с `{characterId}`;
+- `DND_PLAYER_CHARACTER_ID` и `DND_PLAYER_CHARACTER_NAME` — привязка игрока к его листу;
+- `DND_PLAYER_HP_CURRENT`, `DND_PLAYER_HP_MAX`, `DND_PLAYER_HP_TEMP` — начальные значения до первого живого события;
+- `DND_DATA_FILE` — persistent JSON-хранилище комнаты.
 
-Сервер раздаёт `excalidraw-app/build`, API и Socket.IO из одного процесса. Production с development-ключами или mock-листом по умолчанию не стартует.
+Caddy хранит сертификаты в `tools/caddy`, а комната — в `server/data`; обе директории игнорируются Git. Production с development-ключами или mock-листом по умолчанию не стартует. Для встраивания живого листа origin `https://inkandroll.ru` дополнительно должен быть добавлен в whitelist Long Story Short.
 
 ### Проверка
 

@@ -1,0 +1,13 @@
+NODE_ENV=production
+DND_API_HOST=127.0.0.1
+DND_API_PORT=3001
+DND_DATA_FILE=server/data/production.json
+DND_GM_KEY=replace-with-a-long-random-secret
+DND_PLAYER_KEY=replace-with-a-different-long-random-secret
+DND_COLLAB_KEY=change-this-22-chars!!
+DND_SHEET_URL_TEMPLATE=https://longstoryshort.app/iframe/characters/digital/{characterId}/
+DND_PLAYER_CHARACTER_ID=replace-with-lss-character-id
+DND_PLAYER_CHARACTER_NAME=Игрок
+DND_PLAYER_HP_CURRENT=10
+DND_PLAYER_HP_MAX=10
+DND_PLAYER_HP_TEMP=0
