@@ -3,6 +3,7 @@ import type { Socket } from "socket.io-client";
 import type { DndAck, DndSession, OutboxItem, OutboxPayload } from "./types";
 
 const flushing = new WeakMap<Socket, boolean>();
+const enqueueQueues = new WeakMap<Window, Promise<void>>();
 
 const storageKey = (session: DndSession) =>
   `dnd-outbox:${session.roomId}:${session.characterId || "gm"}`;
@@ -37,20 +38,29 @@ const fingerprint = async (win: Window, payload: OutboxPayload["payload"]) => {
   ).join("");
 };
 
-export const enqueueSheetEvent = async (
+export const enqueueSheetEvent = (
   win: Window,
   session: DndSession,
   event: OutboxPayload,
-) => {
-  const item: OutboxItem = {
-    ...event,
-    fingerprint: await fingerprint(win, event.payload),
-  };
-  const items = readOutbox(win, session);
-  if (!items.some((entry) => entry.fingerprint === item.fingerprint)) {
-    items.push(item);
-    writeOutbox(win, session, items);
-  }
+): Promise<void> => {
+  const previous = enqueueQueues.get(win) || Promise.resolve();
+  const enqueue = previous.catch(() => {}).then(async () => {
+    const item: OutboxItem = {
+      ...event,
+      fingerprint: await fingerprint(win, event.payload),
+    };
+    const items = readOutbox(win, session);
+    if (!items.some((entry) => entry.fingerprint === item.fingerprint)) {
+      items.push(item);
+      writeOutbox(win, session, items);
+    }
+  });
+  enqueueQueues.set(win, enqueue);
+  return enqueue.finally(() => {
+    if (enqueueQueues.get(win) === enqueue) {
+      enqueueQueues.delete(win);
+    }
+  });
 };
 
 export const flushOutbox = async (win: Window, session: DndSession, socket: Socket) => {

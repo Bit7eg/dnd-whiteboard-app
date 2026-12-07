@@ -299,11 +299,12 @@ try {
   await player.waitForTimeout(500);
   await restoredSheet.getByRole("button", { name: "Получить 3 урона" }).click();
   await restoredSheet.getByRole("button", { name: "Бросить 1к20 + 5" }).click();
-  const outboxCount = await player.evaluate(() => {
+  const outboxCount = () => player.evaluate(() => {
     const value = JSON.parse(localStorage.getItem("dnd-outbox:demo:character-a") || "[]");
     return value.length;
   });
-  assert.equal(outboxCount, 2);
+  await eventually(async () => (await outboxCount()) === 2, "Offline HP and roll were not persisted");
+  assert.equal(await outboxCount(), 2);
   assert.equal(await chatCount(gm), 1);
   await playerContext.setOffline(false);
   await eventually(async () => (await hpText(gm)) === "18 / 32 +3", "Offline HP was not delivered", 30_000);
