@@ -10,18 +10,16 @@ const storageKey = (session: DndSession) =>
 
 export const readOutbox = (win: Window, session: DndSession): OutboxItem[] => {
   try {
-    const value = JSON.parse(win.localStorage.getItem(storageKey(session)) || "[]");
+    const value = JSON.parse(
+      win.localStorage.getItem(storageKey(session)) || "[]",
+    );
     return Array.isArray(value) ? value : [];
   } catch {
     return [];
   }
 };
 
-const writeOutbox = (
-  win: Window,
-  session: DndSession,
-  items: OutboxItem[],
-) => {
+const writeOutbox = (win: Window, session: DndSession, items: OutboxItem[]) => {
   if (items.length) {
     win.localStorage.setItem(storageKey(session), JSON.stringify(items));
   } else {
@@ -30,7 +28,8 @@ const writeOutbox = (
 };
 
 const fingerprint = async (win: Window, payload: OutboxPayload["payload"]) => {
-  const Encoder = (win as unknown as { TextEncoder: typeof TextEncoder }).TextEncoder;
+  const Encoder = (win as unknown as { TextEncoder: typeof TextEncoder })
+    .TextEncoder;
   const bytes = new Encoder().encode(JSON.stringify(payload));
   const digest = await win.crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) =>
@@ -44,17 +43,19 @@ export const enqueueSheetEvent = (
   event: OutboxPayload,
 ): Promise<void> => {
   const previous = enqueueQueues.get(win) || Promise.resolve();
-  const enqueue = previous.catch(() => {}).then(async () => {
-    const item: OutboxItem = {
-      ...event,
-      fingerprint: await fingerprint(win, event.payload),
-    };
-    const items = readOutbox(win, session);
-    if (!items.some((entry) => entry.fingerprint === item.fingerprint)) {
-      items.push(item);
-      writeOutbox(win, session, items);
-    }
-  });
+  const enqueue = previous
+    .catch(() => {})
+    .then(async () => {
+      const item: OutboxItem = {
+        ...event,
+        fingerprint: await fingerprint(win, event.payload),
+      };
+      const items = readOutbox(win, session);
+      if (!items.some((entry) => entry.fingerprint === item.fingerprint)) {
+        items.push(item);
+        writeOutbox(win, session, items);
+      }
+    });
   enqueueQueues.set(win, enqueue);
   return enqueue.finally(() => {
     if (enqueueQueues.get(win) === enqueue) {
@@ -63,7 +64,11 @@ export const enqueueSheetEvent = (
   });
 };
 
-export const flushOutbox = async (win: Window, session: DndSession, socket: Socket) => {
+export const flushOutbox = async (
+  win: Window,
+  session: DndSession,
+  socket: Socket,
+) => {
   if (!socket.connected || flushing.get(socket)) {
     return;
   }

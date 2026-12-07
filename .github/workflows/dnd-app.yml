@@ -42,7 +42,7 @@ jobs:
         run: npm run test:dnd
 
       - name: Build self-hosted application
-        run: npm run build:app:docker
+        run: npx --yes pnpm@11.28.12 build:app:docker
 
       - name: Upload browser evidence on failure
         if: failure()
