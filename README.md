@@ -1,3 +1,48 @@
+## DnD Whiteboard / Long Story Short
+
+Этот форк добавляет самостоятельно хостимый D&D-контур поверх Excalidraw: серверно авторизованные токены, HP, листы игроков, чат бросков и persistent offline outbox. Обычная сцена по-прежнему передаётся в зашифрованном виде; сервер хранит её непрозрачные снимки и не имеет ключа расшифровки.
+
+### Локальный запуск
+
+Требуется Node.js 22.13+.
+
+```bash
+npx --yes pnpm@11.28.12 install
+npm run dev -- --host 127.0.0.1 --port 3000
+```
+
+Откройте `http://127.0.0.1:3000`. Для комнаты `demo` в development доступны ключи `gm-key` и `player-key`. API слушает порт `3001`, Vite проксирует к нему `/api`, `/mock-sheet` и `/socket.io`.
+
+### Production
+
+```bash
+npm run build:app:docker
+npm run dev:server
+```
+
+Перед запуском с `NODE_ENV=production` обязательны:
+
+- `DND_GM_KEY` и `DND_PLAYER_KEY` — разные секретные ключи входа;
+- `DND_COLLAB_KEY` — ровно 22 символа для шифрования сцены;
+- `DND_SHEET_URL_TEMPLATE` — URL листа с плейсхолдером `{characterId}` на зарегистрированном sheet-origin;
+- при необходимости `DND_API_HOST`, `DND_API_PORT` и `DND_DATA_FILE`.
+
+Сервер раздаёт `excalidraw-app/build`, API и Socket.IO из одного процесса. Production с development-ключами или mock-листом по умолчанию не стартует.
+
+### Проверка
+
+```bash
+npx playwright install chromium
+npx --yes pnpm@11.28.12 exec tsc --noEmit
+npm run test:dnd
+```
+
+E2E поднимает изолированные API и Vite, запускает мастера и игрока в двух процессах Chromium и проверяет рисование, перемещение, запреты доступа, лист, HP, дедупликацию бросков, reload и offline outbox. Это app-owned проверки, а не независимый судья.
+
+Локальный mock-лист использует протокол `@longstoryshort/vtt-sdk` `0.9.0`. Живая интеграция с Long Story Short требует зарегистрированного HTTPS-домена и отдельной проверки с реальными аккаунтами; она не подтверждается этими тестами. Доступ по ключам является MVP-аутентификацией. Самостоятельное хранение изображений сцены в этот срез не входит.
+
+---
+
 <p align="center">
   <a href="https://excalidraw.com" target="_blank" rel="noopener">
     <picture>

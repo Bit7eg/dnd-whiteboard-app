@@ -1,0 +1,323 @@
+import {
+  sceneCoordsToViewportCoords,
+  viewportCoordsToSceneCoords,
+} from "@excalidraw/excalidraw";
+import { useEffect, useRef, useState } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import { io } from "socket.io-client";
+import type { Socket } from "socket.io-client";
+
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+
+import { getRoomState } from "./api";
+import { flushOutbox } from "./outbox";
+import { SheetBridge } from "./SheetBridge";
+import type {
+  DndAck,
+  DndCharacter,
+  DndRoomState,
+  DndSession,
+} from "./types";
+
+import "./DndOverlay.scss";
+
+const emitAck = (
+  socket: Socket,
+  event: string,
+  payload: unknown,
+): Promise<DndAck> =>
+  socket.timeout(5000).emitWithAck(event, payload);
+
+export const DndOverlay = ({
+  win,
+  session,
+  excalidrawAPI,
+}: {
+  win: Window;
+  session: DndSession;
+  excalidrawAPI: ExcalidrawImperativeAPI;
+}) => {
+  const [room, setRoom] = useState<DndRoomState>({ revision: 0, characters: [], chat: [] });
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [openCharacterId, setOpenCharacterId] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [, setViewportVersion] = useState(0);
+  const [dragPosition, setDragPosition] = useState<{ id: string; x: number; y: number } | null>(null);
+  const dragRef = useRef<{
+    character: DndCharacter;
+    x: number;
+    y: number;
+    startClientX: number;
+    startClientY: number;
+    zoom: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const nextSocket = io(win.location.origin, {
+      auth: { token: session.token, channel: "dnd" },
+      transports: ["websocket", "polling"],
+    });
+    setSocket(nextSocket);
+    nextSocket.on("connect", () => {
+      setConnected(true);
+      nextSocket.emit("join-room", session.roomId);
+      void flushOutbox(win, session, nextSocket);
+    });
+    nextSocket.on("disconnect", () => setConnected(false));
+    nextSocket.on("dnd:state", setRoom);
+    nextSocket.on("dnd:error", ({ message }: { message: string }) => setNotice(message));
+    nextSocket.on("connect_error", () => setConnected(false));
+    getRoomState(win, session).then(setRoom).catch((error) => setNotice(error.message));
+    return () => {
+      nextSocket.close();
+      setSocket(null);
+    };
+  }, [session, win]);
+
+  useEffect(() => {
+    const refresh = () => setViewportVersion((version) => version + 1);
+    const unsubscribeScroll = excalidrawAPI.onScrollChange(refresh);
+    const unsubscribeChange = excalidrawAPI.onChange(refresh);
+    win.addEventListener("resize", refresh);
+    return () => {
+      unsubscribeScroll();
+      unsubscribeChange();
+      win.removeEventListener("resize", refresh);
+    };
+  }, [excalidrawAPI, win]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenCharacterId(null);
+        setChatOpen(false);
+      }
+    };
+    win.addEventListener("keydown", onKeyDown);
+    return () => win.removeEventListener("keydown", onKeyDown);
+  }, [win]);
+
+  const openSheet = async (characterId: string) => {
+    if (!socket) {
+      return;
+    }
+    try {
+      const ack = await emitAck(socket, "dnd:sheet:open", { characterId });
+      if (ack.ok) {
+        setOpenCharacterId(characterId);
+        setNotice("");
+      } else {
+        setNotice(ack.error || "Лист недоступен");
+      }
+    } catch {
+      setNotice("Не удалось открыть лист: нет соединения");
+    }
+  };
+
+  const addCharacter = async () => {
+    if (!socket) {
+      return;
+    }
+    try {
+      const ack = await emitAck(socket, "dnd:token:add", { name: "Новый герой" });
+      if (!ack.ok) {
+        setNotice(ack.error || "Не удалось добавить персонажа");
+      }
+    } catch {
+      setNotice("Не удалось добавить персонажа: нет соединения");
+    }
+  };
+
+  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, character: DndCharacter) => {
+    if (event.button !== 0 || (session.role !== "gm" && session.characterId !== character.id)) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const zoom = excalidrawAPI.getAppState().zoom.value;
+    dragRef.current = {
+      character,
+      x: character.x,
+      y: character.y,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      zoom,
+    };
+    setDragPosition({ id: character.id, x: character.x, y: character.y });
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag) {
+      return;
+    }
+    drag.x = drag.character.x + (event.clientX - drag.startClientX) / drag.zoom;
+    drag.y = drag.character.y + (event.clientY - drag.startClientY) / drag.zoom;
+    setDragPosition({ id: drag.character.id, x: drag.x, y: drag.y });
+  };
+
+  const finishDrag = async (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag) {
+      return;
+    }
+    event.currentTarget.releasePointerCapture(event.pointerId);
+    dragRef.current = null;
+    setDragPosition(null);
+    if (!socket || (drag.x === drag.character.x && drag.y === drag.character.y)) {
+      return;
+    }
+    try {
+      const ack = await emitAck(socket, "dnd:token:move", {
+        characterId: drag.character.id,
+        x: drag.x,
+        y: drag.y,
+      });
+      setNotice(ack.ok ? "" : ack.error || "Перемещение отклонено");
+    } catch {
+      setNotice("Перемещение не отправлено: нет соединения");
+    }
+  };
+
+  const appState = excalidrawAPI.getAppState();
+  const ownCharacter = session.characterId
+    ? room.characters.find((character) => character.id === session.characterId)
+    : null;
+  const visibleSheetCharacter = session.role === "gm"
+    ? openCharacterId
+    : session.characterId;
+
+  return (
+    <div className="dnd-layer">
+      <div className="dnd-toolbar">
+        <span className="dnd-toolbar__brand">D&amp;D · {session.role === "gm" ? "Мастер" : "Игрок"}</span>
+        <span className={`dnd-toolbar__connection ${connected ? "is-online" : ""}`}>
+          {connected ? "Синхронизировано" : "Оффлайн · outbox сохранён"}
+        </span>
+        {session.role === "gm" && (
+          <button type="button" onClick={addCharacter}>+ Персонаж</button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            win.sessionStorage.removeItem(`dnd-session:${session.roomId}`);
+            win.location.reload();
+          }}
+        >
+          Выйти
+        </button>
+      </div>
+
+      <div className="dnd-tokens" aria-label="Персонажи на карте">
+        {room.characters.map((character) => {
+          const position = dragPosition?.id === character.id ? dragPosition : character;
+          const point = sceneCoordsToViewportCoords(
+            { sceneX: position.x, sceneY: position.y },
+            appState,
+          );
+          const owned = session.role === "gm" || session.characterId === character.id;
+          const health = character.health;
+          const healthPercent = health.max > 0 ? Math.min(100, (health.current / health.max) * 100) : 0;
+          return (
+            <button
+              type="button"
+              className={`dnd-token ${owned ? "is-owned" : "is-foreign"}`}
+              key={character.id}
+              style={{
+                left: point.x,
+                top: point.y,
+                transform: `translate(-50%, -50%) scale(${appState.zoom.value})`,
+                "--token-color": character.color,
+              } as React.CSSProperties}
+              onPointerDown={(event) => startDrag(event, character)}
+              onPointerMove={moveDrag}
+              onPointerUp={finishDrag}
+              onPointerCancel={() => {
+                dragRef.current = null;
+                setDragPosition(null);
+              }}
+              onDoubleClick={() => void openSheet(character.id)}
+              aria-label={`${character.name}, HP ${health.current} из ${health.max}`}
+              aria-disabled={!owned}
+              data-testid={`token-${character.id}`}
+              data-character-id={character.id}
+              data-x={position.x}
+              data-y={position.y}
+            >
+              <span className="dnd-token__avatar" aria-hidden="true">
+                {character.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="dnd-token__name">{character.name}</span>
+              <span className="dnd-token__hp">
+                <span className="dnd-token__hp-track" aria-hidden="true">
+                  <span style={{ width: `${healthPercent}%` }} />
+                </span>
+                <span data-testid={`hp-${character.id}`}>
+                  {health.current} / {health.max}{health.temp > 0 ? ` +${health.temp}` : ""}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {notice && (
+        <div className="dnd-notice" role="alert">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button>
+        </div>
+      )}
+
+      {socket && ownCharacter && (
+        <SheetBridge
+          win={win}
+          session={session}
+          socket={socket}
+          characterId={ownCharacter.id}
+          visible={openCharacterId === ownCharacter.id}
+          onClose={() => setOpenCharacterId(null)}
+        />
+      )}
+      {socket && session.role === "gm" && visibleSheetCharacter && (
+        <SheetBridge
+          key={visibleSheetCharacter}
+          win={win}
+          session={session}
+          socket={socket}
+          characterId={visibleSheetCharacter}
+          visible
+          onClose={() => setOpenCharacterId(null)}
+        />
+      )}
+
+      <section className={`dnd-chat ${chatOpen ? "is-open" : ""}`} aria-label="Чат бросков">
+        <button
+          type="button"
+          className="dnd-chat__toggle"
+          onClick={() => setChatOpen((open) => !open)}
+          aria-expanded={chatOpen}
+        >
+          <span>Броски кубов</span>
+          <span>{room.chat.length}</span>
+        </button>
+        {chatOpen && (
+          <div className="dnd-chat__messages" data-testid="dnd-chat">
+            {room.chat.length === 0 ? (
+              <p>Броски из листов появятся здесь.</p>
+            ) : (
+              room.chat.slice(-30).map((message) => (
+                <article key={message.id} className="dnd-chat__message" data-roll-id={message.id}>
+                  <strong>{message.characterName} · {message.total}</strong>
+                  <span>{message.title}</span>
+                  <small>{message.breakdown} = {message.total}</small>
+                </article>
+              ))
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

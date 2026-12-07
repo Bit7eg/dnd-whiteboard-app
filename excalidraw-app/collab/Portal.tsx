@@ -45,6 +45,9 @@ class Portal {
       }
     });
     this.socket.on("new-user", async (_socketId: string) => {
+      if (this.collab.props.dndSession.role === "player") {
+        return;
+      }
       this.broadcastScene(
         WS_SUBTYPES.INIT,
         this.collab.getSceneElementsIncludingDeleted(),
@@ -142,6 +145,8 @@ class Portal {
     elements: readonly OrderedExcalidrawElement[],
     syncAll: boolean,
   ) => {
+    // DnD persists opaque packets, so every update must be a full snapshot.
+    syncAll = syncAll || Boolean(this.collab.props.dndSession);
     if (updateType === WS_SUBTYPES.INIT && !syncAll) {
       throw new Error("syncAll must be true when sending SCENE.INIT");
     }

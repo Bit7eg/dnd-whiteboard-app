@@ -144,6 +144,9 @@ import { useSimulatedCollaborators } from "./debugCollaborators";
 import { AIComponents } from "./components/AI";
 import { ExcalidrawPlusIframeExport } from "./ExcalidrawPlusIframeExport";
 import { fontProviders } from "./data/googleFonts";
+import { DndGate } from "./dnd/DndGate";
+import { DndOverlay } from "./dnd/DndOverlay";
+import type { DndSession } from "./dnd/types";
 
 import "./index.scss";
 
@@ -218,6 +221,7 @@ const shareableLinkConfirmDialog = {
 const initializeScene = async (opts: {
   collabAPI: CollabAPI | null;
   excalidrawAPI: ExcalidrawImperativeAPI;
+  viewModeEnabled: boolean;
 }): Promise<
   { scene: ExcalidrawInitialDataState | null } & (
     | { isExternalScene: true; id: string; key: string }
@@ -349,6 +353,7 @@ const initializeScene = async (opts: {
           // necessary if we're invoking from a hashchange handler which doesn't
           // go through App.initializeScene() that resets this flag
           isLoading: false,
+          viewModeEnabled: opts.viewModeEnabled,
         },
         elements: reconcileElements(
           scene?.elements || [],
@@ -373,7 +378,7 @@ const initializeScene = async (opts: {
   return { scene: null, isExternalScene: false };
 };
 
-const ExcalidrawWrapper = () => {
+const ExcalidrawWrapper = ({ dndSession }: { dndSession: DndSession }) => {
   const excalidrawAPI = useExcalidrawAPI();
 
   const [errorMessage, setErrorMessage] = useState("");
@@ -563,7 +568,11 @@ const ExcalidrawWrapper = () => {
       return;
     }
 
-    initializeScene({ collabAPI, excalidrawAPI }).then(async (data) => {
+    initializeScene({
+      collabAPI,
+      excalidrawAPI,
+      viewModeEnabled: dndSession.role === "player",
+    }).then(async (data) => {
       loadImages(data, /* isInitialLoad */ true);
       initialStatePromiseRef.current.promise.resolve(data.scene);
     });
@@ -580,7 +589,11 @@ const ExcalidrawWrapper = () => {
         }
         excalidrawAPI.updateScene({ appState: { isLoading: true } });
 
-        initializeScene({ collabAPI, excalidrawAPI }).then((data) => {
+        initializeScene({
+          collabAPI,
+          excalidrawAPI,
+          viewModeEnabled: dndSession.role === "player",
+        }).then((data) => {
           loadImages(data);
           if (data.scene) {
             excalidrawAPI.updateScene({
@@ -693,7 +706,7 @@ const ExcalidrawWrapper = () => {
         false,
       );
     };
-  }, [isCollabDisabled, collabAPI, excalidrawAPI, setLangCode, loadImages]);
+  }, [isCollabDisabled, collabAPI, excalidrawAPI, setLangCode, loadImages, dndSession.role]);
 
   useEffect(() => {
     const unloadHandler = (event: BeforeUnloadEvent) => {
@@ -1005,6 +1018,7 @@ const ExcalidrawWrapper = () => {
         langCode={langCode}
         renderCustomStats={renderCustomStats}
         detectScroll={false}
+        viewModeEnabled={dndSession.role === "player"}
         handleKeyboardGlobally={true}
         autoFocus={true}
         theme={editorTheme}
@@ -1103,7 +1117,14 @@ const ExcalidrawWrapper = () => {
           />
         )}
         {excalidrawAPI && !isCollabDisabled && (
-          <Collab excalidrawAPI={excalidrawAPI} />
+          <Collab excalidrawAPI={excalidrawAPI} dndSession={dndSession} />
+        )}
+        {excalidrawAPI && (
+          <DndOverlay
+            win={window}
+            session={dndSession}
+            excalidrawAPI={excalidrawAPI}
+          />
         )}
 
         <ShareDialog
@@ -1333,13 +1354,17 @@ const ExcalidrawApp = () => {
   }
 
   return (
-    <TopErrorBoundary>
-      <Provider store={appJotaiStore}>
-        <ExcalidrawAPIProvider>
-          <ExcalidrawWrapper />
-        </ExcalidrawAPIProvider>
-      </Provider>
-    </TopErrorBoundary>
+    <DndGate>
+      {(dndSession) => (
+        <TopErrorBoundary>
+          <Provider store={appJotaiStore}>
+            <ExcalidrawAPIProvider>
+              <ExcalidrawWrapper dndSession={dndSession} />
+            </ExcalidrawAPIProvider>
+          </Provider>
+        </TopErrorBoundary>
+      )}
+    </DndGate>
   );
 };
 

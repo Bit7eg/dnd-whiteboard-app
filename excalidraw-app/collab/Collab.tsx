@@ -92,6 +92,7 @@ import Portal from "./Portal";
 
 import type { SocketUpdateDataSource } from "../data";
 import type { SyncableExcalidrawElement } from "../data/syncable";
+import type { DndSession } from "../dnd/types";
 
 export const collabAPIAtom = atom<CollabAPI | null>(null);
 export const isCollaboratingAtom = atom(false);
@@ -131,6 +132,7 @@ export interface CollabAPI {
 
 interface CollabProps {
   excalidrawAPI: ExcalidrawImperativeAPI;
+  dndSession: DndSession;
 }
 
 class Collab extends PureComponent<CollabProps, CollabState> {
@@ -151,7 +153,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     this.state = {
       errorMessage: null,
       dialogNotifiedErrors: {},
-      username: importUsernameFromLocalStorage() || "",
+      username: props.dndSession.role === "gm" ? "Мастер" : "Игрок",
       activeRoomLink: null,
     };
     this.portal = new Portal(this);
@@ -162,6 +164,9 @@ class Collab extends PureComponent<CollabProps, CollabState> {
         if (!roomId || !roomKey) {
           throw new AbortError();
         }
+        if (this.props.dndSession) {
+          return { loadedFiles: [], erroredFiles: new Map() };
+        }
 
         return loadFilesFromFirebase(`files/rooms/${roomId}`, roomKey, fileIds);
       },
@@ -169,6 +174,9 @@ class Collab extends PureComponent<CollabProps, CollabState> {
         const { roomId, roomKey } = this.portal;
         if (!roomId || !roomKey) {
           throw new AbortError();
+        }
+        if (this.props.dndSession) {
+          return { savedFiles: new Map(), erroredFiles: new Map(addedFiles) };
         }
 
         const { savedFiles, erroredFiles } = await saveFilesToFirebase({
@@ -330,6 +338,9 @@ class Collab extends PureComponent<CollabProps, CollabState> {
   saveCollabRoomToFirebase = async (
     syncableElements: readonly SyncableExcalidrawElement[],
   ) => {
+    if (this.props.dndSession) {
+      return;
+    }
     syncableElements = cloneJSON(syncableElements);
     try {
       const storedElements = await saveToFirebase(
@@ -445,6 +456,9 @@ class Collab extends PureComponent<CollabProps, CollabState> {
      */
     forceFetchFiles?: boolean;
   }) => {
+    if (this.props.dndSession) {
+      return { loadedFiles: [], erroredFiles: new Map() };
+    }
     const unfetchedImages = opts.elements
       .filter((element) => {
         return (
@@ -538,9 +552,15 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
     try {
       this.portal.socket = this.portal.open(
-        socketIOClient(import.meta.env.VITE_APP_WS_SERVER_URL, {
-          transports: ["websocket", "polling"],
-        }),
+        socketIOClient(
+          this.props.dndSession
+            ? window.location.origin
+            : import.meta.env.VITE_APP_WS_SERVER_URL,
+          {
+            auth: { token: this.props.dndSession.token },
+            transports: ["websocket", "polling"],
+          },
+        ),
         roomId,
         roomKey,
       );
@@ -615,15 +635,25 @@ class Collab extends PureComponent<CollabProps, CollabState> {
             }
             break;
           }
-          case WS_SUBTYPES.UPDATE:
-            this.handleRemoteSceneUpdate(
-              this._reconcileElements(
-                toBrandedType<readonly RemoteExcalidrawElement[]>(
-                  decryptedData.payload.elements,
-                ),
+          case WS_SUBTYPES.UPDATE: {
+            const isInitialSnapshot = !this.portal.socketInitialized;
+            const reconciledElements = this._reconcileElements(
+              toBrandedType<readonly RemoteExcalidrawElement[]>(
+                decryptedData.payload.elements,
               ),
             );
+            if (isInitialSnapshot) {
+              this.initializeRoom({ fetchScene: false });
+            }
+            this.handleRemoteSceneUpdate(reconciledElements);
+            if (isInitialSnapshot) {
+              scenePromise.resolve({
+                elements: reconciledElements,
+                scrollToContent: true,
+              });
+            }
             break;
+          }
           case WS_SUBTYPES.MOUSE_LOCATION: {
             const { pointer, button, username, selectedElementIds } =
               decryptedData.payload;
@@ -737,6 +767,11 @@ class Collab extends PureComponent<CollabProps, CollabState> {
     if (fetchScene && roomLinkData && this.portal.socket) {
       this.excalidrawAPI.resetScene();
 
+      if (this.props.dndSession) {
+        this.portal.socketInitialized = true;
+        return null;
+      }
+
       try {
         const elements = await loadFromFirebase(
           roomLinkData.roomId,
@@ -800,6 +835,9 @@ class Collab extends PureComponent<CollabProps, CollabState> {
   };
 
   private loadImageFiles = throttle(async () => {
+    if (this.props.dndSession) {
+      return;
+    }
     const { loadedFiles, erroredFiles } =
       await this.fetchImageFilesFromFirebase({
         elements: this.excalidrawAPI.getSceneElementsIncludingDeleted(),
@@ -996,7 +1034,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
 
   queueSaveToFirebase = throttle(
     () => {
-      if (this.portal.socketInitialized) {
+      if (this.portal.socketInitialized && !this.props.dndSession) {
         this.saveCollabRoomToFirebase(
           getSyncableElements(
             this.excalidrawAPI.getSceneElementsIncludingDeleted(),

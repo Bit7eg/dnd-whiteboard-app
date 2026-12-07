@@ -1,0 +1,147 @@
+.dnd-gate {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: oklch(0.24 0.025 155);
+  color: oklch(0.96 0.015 85);
+  font-family: Arial, sans-serif;
+
+  &__panel {
+    width: min(100%, 480px);
+    padding: clamp(24px, 5vw, 48px);
+    border: 1px solid oklch(0.56 0.045 80);
+    border-radius: 16px;
+    background: oklch(0.975 0.012 85);
+    color: oklch(0.25 0.025 150);
+    box-shadow: 0 24px 80px oklch(0.12 0.02 150 / 35%);
+  }
+
+  &__sigil {
+    width: 56px;
+    height: 56px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 24px;
+    border: 2px solid oklch(0.52 0.11 65);
+    transform: rotate(45deg);
+    color: oklch(0.43 0.12 55);
+    font: 700 20px Georgia, serif;
+
+    &::first-line {
+      transform: rotate(-45deg);
+    }
+  }
+
+  &__overline {
+    margin: 0 0 8px;
+    color: oklch(0.4 0.08 65);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+  }
+
+  h1 {
+    margin: 0;
+    font: 700 clamp(30px, 8vw, 42px)/1.1 Georgia, serif;
+  }
+
+  &__lead {
+    margin: 16px 0 28px;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  &__field {
+    display: block;
+    margin-top: 16px;
+    font-size: 14px;
+    font-weight: 600;
+
+    input {
+      width: 100%;
+      min-height: 48px;
+      margin-top: 6px;
+      padding: 10px 12px;
+      border: 1px solid oklch(0.65 0.025 90);
+      border-radius: 8px;
+      background: oklch(0.99 0.005 85);
+      color: inherit;
+      font: 16px Arial, sans-serif;
+    }
+  }
+
+  &__roles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 20px 0 0;
+    padding: 0;
+    border: 0;
+
+    legend {
+      margin-bottom: 6px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    button {
+      min-height: 44px;
+      border: 1px solid oklch(0.65 0.025 90);
+      border-radius: 8px;
+      background: transparent;
+      color: inherit;
+      cursor: pointer;
+      font-weight: 600;
+
+      &.is-active {
+        border-color: oklch(0.36 0.06 155);
+        background: oklch(0.36 0.06 155);
+        color: oklch(0.98 0.01 90);
+      }
+    }
+  }
+
+  &__submit {
+    width: 100%;
+    min-height: 48px;
+    margin-top: 24px;
+    border: 0;
+    border-radius: 8px;
+    background: oklch(0.48 0.12 45);
+    color: oklch(0.98 0.01 85);
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: 700;
+
+    &:disabled {
+      cursor: wait;
+      opacity: 0.65;
+    }
+  }
+
+  button,
+  input {
+    &:focus-visible {
+      outline: 3px solid oklch(0.62 0.14 65);
+      outline-offset: 3px;
+    }
+  }
+
+  button:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  &__error {
+    color: oklch(0.42 0.17 25);
+    font-size: 14px;
+  }
+
+  &__footnote,
+  &__status {
+    margin: 20px 0 0;
+    color: oklch(0.43 0.025 100);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "dnd-whiteboard-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node index.mjs",
+    "start": "node index.mjs",
+    "test": "node ../tests/dnd-e2e.mjs"
+  },
+  "dependencies": {
+    "socket.io": "4.8.1"
+  }
+}

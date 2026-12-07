@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Лист персонажа · протокольный стенд</title>
+    <style>
+      :root { color-scheme: light; font-family: Georgia, serif; background: #f4f1e9; color: #252a27; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 28px; }
+      main { max-width: 560px; margin: auto; }
+      .mark { font: 700 11px/1.4 Arial, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #765e37; }
+      h1 { margin: 8px 0 4px; font-size: 32px; }
+      .note { font: 14px/1.5 Arial, sans-serif; color: #5e625d; }
+      section { margin-top: 24px; padding: 20px; border: 1px solid #c9c1b1; border-radius: 12px; background: #fbfaf6; }
+      .health { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+      label { font: 600 12px/1.4 Arial, sans-serif; color: #5e625d; }
+      input { display: block; width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #aaa18f; border-radius: 6px; background: #fff; color: #252a27; font: 700 20px Arial, sans-serif; }
+      button { min-height: 44px; margin: 16px 8px 0 0; padding: 10px 16px; border: 1px solid #344f43; border-radius: 7px; background: #344f43; color: #fff; cursor: pointer; font: 600 14px Arial, sans-serif; }
+      button.secondary { background: transparent; color: #344f43; }
+      button:hover { filter: brightness(1.1); }
+      button:focus-visible, input:focus-visible { outline: 3px solid #a06d2c; outline-offset: 2px; }
+      output { display: block; margin-top: 16px; font: 14px/1.5 Arial, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark">Long Story Short · SDK 0.9.0 protocol</div>
+      <h1 id="name">Персонаж</h1>
+      <p class="note">Изолированный лист для автоматической проверки. Изменения сохраняются в этой вкладке и отправляются на доску через официальный envelope SDK.</p>
+      <section>
+        <div class="health">
+          <label>Текущие HP<input id="current" type="number" value="24" /></label>
+          <label>Максимум HP<input id="max" type="number" value="32" /></label>
+          <label>Временные HP<input id="temp" type="number" value="0" /></label>
+        </div>
+        <button id="save" type="button">Сохранить в листе</button>
+        <button id="damage" class="secondary" type="button">Получить 3 урона</button>
+      </section>
+      <section>
+        <div class="mark">Проверка атаки</div>
+        <button id="roll" type="button">Бросить 1к20 + 5</button>
+        <button id="duplicate" class="secondary" type="button">Повторить последний бросок</button>
+        <output id="result" aria-live="polite">Бросков пока нет.</output>
+      </section>
+    </main>
+    <script type="module">
+      const characterId = location.pathname.split("/").pop();
+      const names = { "character-a": "Артур", "character-other": "Страж" };
+      const characterName = names[characterId] || "Персонаж";
+      document.querySelector("#name").textContent = characterName;
+      const fields = ["current", "max", "temp"].map((id) => document.getElementById(id));
+      const storageKey = `mock-sheet:${characterId}`;
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+      if (saved) {
+        fields.forEach((field) => { field.value = saved[field.id]; });
+      }
+      let lastRoll = null;
+      const send = (event) => {
+        parent.postMessage({ __lssSheetSdk: 2, event }, "*");
+      };
+      const health = () => ({
+        characterId,
+        current: Number(fields[0].value),
+        max: Number(fields[1].value),
+        temp: Number(fields[2].value),
+      });
+      const save = () => {
+        const payload = health();
+        localStorage.setItem(storageKey, JSON.stringify(payload));
+        send({ type: "dnd:health", payload });
+        document.querySelector("#result").textContent = `Сохранено: ${payload.current} / ${payload.max}, временные ${payload.temp}.`;
+      };
+      document.querySelector("#save").addEventListener("click", save);
+      document.querySelector("#damage").addEventListener("click", () => {
+        fields[0].value = Math.max(0, Number(fields[0].value) - 3);
+        save();
+      });
+      const roll = () => ({
+        characterId,
+        characterName,
+        title: "Атака длинным мечом",
+        formula: "(1к20) + 5",
+        breakdown: "(15) + 5",
+        total: "20",
+        isCrit: false,
+        timestamp: Date.now(),
+      });
+      const publishRoll = () => {
+        lastRoll = roll();
+        send({ type: "lss:roll", payload: lastRoll });
+        document.querySelector("#result").textContent = `${lastRoll.title}: ${lastRoll.breakdown} = ${lastRoll.total}`;
+      };
+      document.querySelector("#roll").addEventListener("click", publishRoll);
+      document.querySelector("#duplicate").addEventListener("click", () => {
+        if (!lastRoll) {
+          lastRoll = roll();
+        }
+        send({ type: "lss:roll", payload: lastRoll });
+      });
+      send({ type: "dnd:health", payload: health() });
+    </script>
+  </body>
+</html>

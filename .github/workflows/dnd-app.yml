@@ -1,0 +1,54 @@
+name: DnD application checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dnd-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vertical-slice:
+    name: Typecheck, two browsers and production build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out application
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install workspace dependencies
+        run: npx --yes pnpm@11.28.12 install --frozen-lockfile
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Check TypeScript
+        run: npx --yes pnpm@11.28.12 exec tsc --noEmit --pretty false
+
+      - name: Run two-browser vertical slice
+        run: npm run test:dnd
+
+      - name: Build self-hosted application
+        run: npm run build:app:docker
+
+      - name: Upload browser evidence on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dnd-app-browser-evidence
+          path: artifacts/*.png
+          if-no-files-found: warn
+          retention-days: 14

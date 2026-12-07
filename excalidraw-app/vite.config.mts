@@ -155,8 +155,19 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: Number(envVars.VITE_APP_PORT || 3000),
-      // open the browser
       open: true,
+      proxy: {
+        "/api": {
+          target: envVars.VITE_APP_DND_SERVER_URL || "http://localhost:3001",
+        },
+        "/mock-sheet": {
+          target: envVars.VITE_APP_DND_SERVER_URL || "http://localhost:3001",
+        },
+        "/socket.io": {
+          target: envVars.VITE_APP_DND_SERVER_URL || "http://localhost:3001",
+          ws: true,
+        },
+      },
     },
     // We need to specify the envDir since now there are no
     //more located in parallel with the vite.config.ts file but in parent dir
@@ -232,10 +243,9 @@ export default defineConfig(({ mode }) => {
       react(),
       checker({
         typescript: true,
-        eslint:
-          envVars.VITE_APP_ENABLE_ESLINT === "false"
-            ? undefined
-            : { lintCommand: 'eslint "./**/*.{js,ts,tsx}"' },
+        // The fork's combined ESLint configs conflict inside vite-plugin-checker.
+        // Run the repository's standalone lint command explicitly instead.
+        eslint: undefined,
         overlay: {
           initialIsOpen: envVars.VITE_APP_COLLAPSE_OVERLAY === "false",
           badgeStyle: "margin-bottom: 4rem; margin-left: 1rem",
