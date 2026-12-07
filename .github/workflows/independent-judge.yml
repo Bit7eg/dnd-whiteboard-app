@@ -1,0 +1,68 @@
+name: Independent judge
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-judge-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  protocol:
+    name: Protocol judge v0.1.0
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      JUDGE_COMMIT: 84664c0f2708654d7dbd984499eaf37383de541e
+    steps:
+      - name: Check out application
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out judge v0.1.0
+        uses: actions/checkout@v4
+        with:
+          repository: Bit7eg/dnd-whiteboard-judge
+          ref: v0.1.0
+          path: .judge
+          persist-credentials: false
+
+      - name: Verify immutable judge commit
+        run: test "$(git -C .judge rev-parse HEAD)" = "$JUDGE_COMMIT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .judge/package-lock.json
+
+      - name: Install locked judge dependencies
+        working-directory: .judge
+        run: npm ci
+
+      - name: Install Chromium
+        working-directory: .judge
+        run: npx playwright install --with-deps chromium
+
+      - name: Run independent protocol judge
+        working-directory: .judge
+        run: npm test
+
+      - name: Upload judge reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-judge-reports
+          path: |
+            .judge/test-results/
+            .judge/playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
