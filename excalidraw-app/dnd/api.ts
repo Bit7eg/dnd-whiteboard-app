@@ -3,20 +3,26 @@ import type { DndRoomState, DndSession } from "./types";
 export const dndFetch = async <T>(
   win: Window,
   path: string,
-  session?: DndSession,
   init?: RequestInit,
 ): Promise<T> => {
   const response = await win.fetch(path, {
+    credentials: "same-origin",
     ...init,
     headers: {
-      ...(init?.body ? { "content-type": "application/json" } : {}),
-      ...(session ? { authorization: `Bearer ${session.token}` } : {}),
+      ...(init?.body
+        ? {
+            "content-type": "application/json",
+            "x-dnd-request": "same-origin",
+          }
+        : {}),
       ...init?.headers,
     },
   });
   const body = await response.json();
   if (!response.ok) {
-    const error = new Error(body.error || `HTTP ${response.status}`) as Error & {
+    const error = new Error(
+      body.error || `HTTP ${response.status}`,
+    ) as Error & {
       status?: number;
     };
     error.status = response.status;
@@ -25,11 +31,13 @@ export const dndFetch = async <T>(
   return body as T;
 };
 
+export const getCurrentSession = (win: Window) =>
+  dndFetch<DndSession>(win, "/api/dnd/auth/session");
+
 export const getRoomState = (win: Window, session: DndSession) =>
   dndFetch<DndRoomState>(
     win,
-    `/api/dnd/rooms/${session.roomId}/state`,
-    session,
+    `/api/dnd/boards/${encodeURIComponent(session.roomId)}/state`,
   );
 
 export const getSheetUrl = (
@@ -39,6 +47,7 @@ export const getSheetUrl = (
 ) =>
   dndFetch<{ url: string }>(
     win,
-    `/api/dnd/rooms/${session.roomId}/sheet/${characterId}`,
-    session,
+    `/api/dnd/boards/${encodeURIComponent(
+      session.roomId,
+    )}/sheet/${encodeURIComponent(characterId)}`,
   );

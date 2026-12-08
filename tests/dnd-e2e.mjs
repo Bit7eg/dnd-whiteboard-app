@@ -70,16 +70,30 @@ const eventually = async (check, message, timeout = 20_000) => {
 
 const login = async (page, role) => {
   await page.goto(appOrigin, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("Название доски").fill("demo");
   await page
-    .getByRole("button", {
-      name: role === "gm" ? "Мастер" : "Игрок",
-      exact: true,
-    })
-    .click();
+    .getByLabel("Логин", { exact: true })
+    .fill(role === "gm" ? "Gamemaster" : "player");
+  await page
+    .getByLabel("Пароль", { exact: true })
+    .fill(role === "gm" ? "gm-key" : "player-key");
   await page.getByRole("button", { name: "Войти за стол" }).click();
-  await page
-    .getByTestId("token-character-a")
-    .waitFor({ state: "visible", timeout: 45_000 });
+  try {
+    await page
+      .getByTestId("token-character-a")
+      .waitFor({ state: "visible", timeout: 45_000 });
+  } catch (error) {
+    console.error(
+      `Login ${role} failed: ${await page.locator("body").innerText()}`,
+    );
+    console.error(`Browser errors for ${role}: ${runtimeErrors.join("\n")}`);
+    console.error(`Current URL for ${role}: ${page.url()}`);
+    await page.screenshot({
+      path: path.join(artifacts, `login-${role}-failure.png`),
+      fullPage: true,
+    });
+    throw error;
+  }
   await eventually(
     () => page.locator(".dnd-toolbar__connection.is-online").count(),
     `${role} did not connect`,
@@ -167,12 +181,16 @@ const watchErrors = (page, name) => {
       return;
     }
     const text = message.text();
+    const expectedSessionProbe =
+      message.location().url.endsWith("/api/dnd/auth/session") &&
+      text.includes("401 (Unauthorized)");
     const expectedNegativeResult =
-      negativeNetworkPhase &&
-      (text.includes("403 (Forbidden)") ||
-        text.includes("ERR_INTERNET_DISCONNECTED") ||
-        (text.includes("Failed to load font") &&
-          text.includes("NetworkError")));
+      expectedSessionProbe ||
+      (negativeNetworkPhase &&
+        (text.includes("403 (Forbidden)") ||
+          text.includes("ERR_INTERNET_DISCONNECTED") ||
+          (text.includes("Failed to load font") &&
+            text.includes("NetworkError"))));
     if (!expectedNegativeResult) {
       runtimeErrors.push(`${name}: ${text}`);
     }
@@ -289,18 +307,15 @@ try {
   );
   negativeNetworkPhase = true;
   const forbiddenSheet = await player.evaluate(async () => {
-    const session = JSON.parse(sessionStorage.getItem("dnd-session:demo"));
-    const response = await fetch("/api/dnd/rooms/demo/sheet/character-other", {
-      headers: { authorization: `Bearer ${session.token}` },
-    });
+    const response = await fetch("/api/dnd/boards/demo/sheet/character-other");
     return response.status;
   });
   assert.equal(forbiddenSheet, 403);
-  const playerSession = await player.evaluate(() =>
-    JSON.parse(sessionStorage.getItem("dnd-session:demo")),
-  );
+  const playerCookie = (await playerContext.cookies(apiOrigin))
+    .map((cookie) => `${cookie.name}=${cookie.value}`)
+    .join("; ");
   directSocket = io(apiOrigin, {
-    auth: { token: playerSession.token },
+    extraHeaders: { cookie: playerCookie, origin: apiOrigin },
     transports: ["websocket"],
   });
   await eventually(

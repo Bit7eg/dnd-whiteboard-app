@@ -38,7 +38,7 @@ jobs:
       - name: Check TypeScript
         run: npx --yes pnpm@11.28.12 exec tsc --noEmit --pretty false
 
-      - name: Run two-browser vertical slice
+      - name: Run browser integration and access isolation
         run: npm run test:dnd
 
       - name: Build self-hosted application

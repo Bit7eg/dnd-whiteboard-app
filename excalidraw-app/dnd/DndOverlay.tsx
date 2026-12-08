@@ -9,15 +9,11 @@ import type { Socket } from "socket.io-client";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
-import { getRoomState } from "./api";
+import { dndFetch, getRoomState } from "./api";
 import { flushOutbox } from "./outbox";
+import { PlayersPanel } from "./PlayersPanel";
 import { SheetBridge } from "./SheetBridge";
-import type {
-  DndAck,
-  DndCharacter,
-  DndRoomState,
-  DndSession,
-} from "./types";
+import type { DndAck, DndCharacter, DndRoomState, DndSession } from "./types";
 
 import "./DndOverlay.scss";
 
@@ -25,8 +21,7 @@ const emitAck = (
   socket: Socket,
   event: string,
   payload: unknown,
-): Promise<DndAck> =>
-  socket.timeout(5000).emitWithAck(event, payload);
+): Promise<DndAck> => socket.timeout(5000).emitWithAck(event, payload);
 
 export const DndOverlay = ({
   win,
@@ -37,14 +32,24 @@ export const DndOverlay = ({
   session: DndSession;
   excalidrawAPI: ExcalidrawImperativeAPI;
 }) => {
-  const [room, setRoom] = useState<DndRoomState>({ revision: 0, characters: [], chat: [] });
+  const [room, setRoom] = useState<DndRoomState>({
+    revision: 0,
+    characters: [],
+    chat: [],
+  });
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
   const [openCharacterId, setOpenCharacterId] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(true);
+  const [playersOpen, setPlayersOpen] = useState(false);
+  const [boardName, setBoardName] = useState(session.boardName);
   const [notice, setNotice] = useState("");
   const [, setViewportVersion] = useState(0);
-  const [dragPosition, setDragPosition] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [dragPosition, setDragPosition] = useState<{
+    id: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const dragRef = useRef<{
     character: DndCharacter;
     x: number;
@@ -56,7 +61,7 @@ export const DndOverlay = ({
 
   useEffect(() => {
     const nextSocket = io(win.location.origin, {
-      auth: { token: session.token, channel: "dnd" },
+      auth: { channel: "dnd" },
       transports: ["websocket", "polling"],
     });
     setSocket(nextSocket);
@@ -67,9 +72,13 @@ export const DndOverlay = ({
     });
     nextSocket.on("disconnect", () => setConnected(false));
     nextSocket.on("dnd:state", setRoom);
-    nextSocket.on("dnd:error", ({ message }: { message: string }) => setNotice(message));
+    nextSocket.on("dnd:error", ({ message }: { message: string }) =>
+      setNotice(message),
+    );
     nextSocket.on("connect_error", () => setConnected(false));
-    getRoomState(win, session).then(setRoom).catch((error) => setNotice(error.message));
+    getRoomState(win, session)
+      .then(setRoom)
+      .catch((error) => setNotice(error.message));
     return () => {
       nextSocket.close();
       setSocket(null);
@@ -92,6 +101,7 @@ export const DndOverlay = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpenCharacterId(null);
+        setPlayersOpen(false);
         setChatOpen(false);
       }
     };
@@ -121,7 +131,9 @@ export const DndOverlay = ({
       return;
     }
     try {
-      const ack = await emitAck(socket, "dnd:token:add", { name: "Новый герой" });
+      const ack = await emitAck(socket, "dnd:token:add", {
+        name: "Новый герой",
+      });
       if (!ack.ok) {
         setNotice(ack.error || "Не удалось добавить персонажа");
       }
@@ -130,8 +142,14 @@ export const DndOverlay = ({
     }
   };
 
-  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, character: DndCharacter) => {
-    if (event.button !== 0 || (session.role !== "gm" && session.characterId !== character.id)) {
+  const startDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    character: DndCharacter,
+  ) => {
+    if (
+      event.button !== 0 ||
+      (session.role !== "gm" && session.characterId !== character.id)
+    ) {
       return;
     }
     event.preventDefault();
@@ -166,7 +184,10 @@ export const DndOverlay = ({
     event.currentTarget.releasePointerCapture(event.pointerId);
     dragRef.current = null;
     setDragPosition(null);
-    if (!socket || (drag.x === drag.character.x && drag.y === drag.character.y)) {
+    if (
+      !socket ||
+      (drag.x === drag.character.x && drag.y === drag.character.y)
+    ) {
       return;
     }
     try {
@@ -185,25 +206,41 @@ export const DndOverlay = ({
   const ownCharacter = session.characterId
     ? room.characters.find((character) => character.id === session.characterId)
     : null;
-  const visibleSheetCharacter = session.role === "gm"
-    ? openCharacterId
-    : session.characterId;
+  const visibleSheetCharacter =
+    session.role === "gm" ? openCharacterId : session.characterId;
 
   return (
     <div className="dnd-layer">
       <div className="dnd-toolbar">
-        <span className="dnd-toolbar__brand">D&amp;D · {session.role === "gm" ? "Мастер" : "Игрок"}</span>
-        <span className={`dnd-toolbar__connection ${connected ? "is-online" : ""}`}>
+        <span className="dnd-toolbar__brand">
+          {boardName} · {session.role === "gm" ? "Мастер" : session.login}
+        </span>
+        <span
+          className={`dnd-toolbar__connection ${connected ? "is-online" : ""}`}
+        >
           {connected ? "Синхронизировано" : "Оффлайн · outbox сохранён"}
         </span>
         {session.role === "gm" && (
-          <button type="button" onClick={addCharacter}>+ Персонаж</button>
+          <>
+            <button type="button" onClick={addCharacter}>
+              + Персонаж
+            </button>
+            <button type="button" onClick={() => setPlayersOpen(true)}>
+              Игроки
+            </button>
+          </>
         )}
         <button
           type="button"
-          onClick={() => {
-            win.sessionStorage.removeItem(`dnd-session:${session.roomId}`);
-            win.location.reload();
+          onClick={async () => {
+            try {
+              await dndFetch(win, "/api/dnd/auth/logout", {
+                method: "POST",
+                body: JSON.stringify({}),
+              });
+            } finally {
+              win.location.reload();
+            }
           }}
         >
           Выйти
@@ -212,25 +249,32 @@ export const DndOverlay = ({
 
       <div className="dnd-tokens" aria-label="Персонажи на карте">
         {room.characters.map((character) => {
-          const position = dragPosition?.id === character.id ? dragPosition : character;
+          const position =
+            dragPosition?.id === character.id ? dragPosition : character;
           const point = sceneCoordsToViewportCoords(
             { sceneX: position.x, sceneY: position.y },
             appState,
           );
-          const owned = session.role === "gm" || session.characterId === character.id;
+          const owned =
+            session.role === "gm" || session.characterId === character.id;
           const health = character.health;
-          const healthPercent = health.max > 0 ? Math.min(100, (health.current / health.max) * 100) : 0;
+          const healthPercent =
+            health.max > 0
+              ? Math.min(100, (health.current / health.max) * 100)
+              : 0;
           return (
             <button
               type="button"
               className={`dnd-token ${owned ? "is-owned" : "is-foreign"}`}
               key={character.id}
-              style={{
-                left: point.x,
-                top: point.y,
-                transform: `translate(-50%, -50%) scale(${appState.zoom.value})`,
-                "--token-color": character.color,
-              } as React.CSSProperties}
+              style={
+                {
+                  left: point.x,
+                  top: point.y,
+                  transform: `translate(-50%, -50%) scale(${appState.zoom.value})`,
+                  "--token-color": character.color,
+                } as React.CSSProperties
+              }
               onPointerDown={(event) => startDrag(event, character)}
               onPointerMove={moveDrag}
               onPointerUp={finishDrag}
@@ -247,7 +291,11 @@ export const DndOverlay = ({
               data-y={position.y}
             >
               <span className="dnd-token__avatar" aria-hidden="true">
-                {character.name.slice(0, 1).toUpperCase()}
+                {character.avatarUrl ? (
+                  <img src={character.avatarUrl} alt="" />
+                ) : (
+                  character.name.slice(0, 1).toUpperCase()
+                )}
               </span>
               <span className="dnd-token__name">{character.name}</span>
               <span className="dnd-token__hp">
@@ -255,7 +303,8 @@ export const DndOverlay = ({
                   <span style={{ width: `${healthPercent}%` }} />
                 </span>
                 <span data-testid={`hp-${character.id}`}>
-                  {health.current} / {health.max}{health.temp > 0 ? ` +${health.temp}` : ""}
+                  {health.current} / {health.max}
+                  {health.temp > 0 ? ` +${health.temp}` : ""}
                 </span>
               </span>
             </button>
@@ -266,7 +315,13 @@ export const DndOverlay = ({
       {notice && (
         <div className="dnd-notice" role="alert">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice("")} aria-label="Закрыть уведомление">×</button>
+          <button
+            type="button"
+            onClick={() => setNotice("")}
+            aria-label="Закрыть уведомление"
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -292,7 +347,19 @@ export const DndOverlay = ({
         />
       )}
 
-      <section className={`dnd-chat ${chatOpen ? "is-open" : ""}`} aria-label="Чат бросков">
+      {playersOpen && (
+        <PlayersPanel
+          win={win}
+          session={session}
+          onClose={() => setPlayersOpen(false)}
+          onBoardRenamed={setBoardName}
+        />
+      )}
+
+      <section
+        className={`dnd-chat ${chatOpen ? "is-open" : ""}`}
+        aria-label="Чат бросков"
+      >
         <button
           type="button"
           className="dnd-chat__toggle"
@@ -308,10 +375,18 @@ export const DndOverlay = ({
               <p>Броски из листов появятся здесь.</p>
             ) : (
               room.chat.slice(-30).map((message) => (
-                <article key={message.id} className="dnd-chat__message" data-roll-id={message.id}>
-                  <strong>{message.characterName} · {message.total}</strong>
+                <article
+                  key={message.id}
+                  className="dnd-chat__message"
+                  data-roll-id={message.id}
+                >
+                  <strong>
+                    {message.characterName} · {message.total}
+                  </strong>
                   <span>{message.title}</span>
-                  <small>{message.breakdown} = {message.total}</small>
+                  <small>
+                    {message.breakdown} = {message.total}
+                  </small>
                 </article>
               ))
             )}

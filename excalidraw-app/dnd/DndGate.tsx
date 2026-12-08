@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
-import { dndFetch, getRoomState } from "./api";
-import type { DndRole, DndSession } from "./types";
+import { dndFetch, getCurrentSession } from "./api";
+import { OwnerPanel } from "./OwnerPanel";
+import type { DndSession } from "./types";
 
 import "./DndGate.scss";
-
-const savedSessionKey = (roomId: string) => `dnd-session:${roomId}`;
 
 export const DndGate = ({
   children,
@@ -16,9 +15,13 @@ export const DndGate = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<DndSession | null>(null);
   const [checking, setChecking] = useState(true);
-  const [roomId, setRoomId] = useState("demo");
-  const [role, setRole] = useState<DndRole>("gm");
-  const [accessKey, setAccessKey] = useState(import.meta.env.DEV ? "gm-key" : "");
+  const [ownerMode, setOwnerMode] = useState(false);
+  const [boardName, setBoardName] = useState("demo");
+  const [login, setLogin] = useState(import.meta.env.DEV ? "Gamemaster" : "");
+  const [password, setPassword] = useState(import.meta.env.DEV ? "gm-key" : "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -27,41 +30,29 @@ export const DndGate = ({
     if (!win) {
       return;
     }
-    const stored = win.sessionStorage.getItem(savedSessionKey("demo"));
-    if (!stored) {
+    if (win.location.pathname === "/owner") {
+      setOwnerMode(true);
       setChecking(false);
       return;
     }
-    try {
-      const saved = JSON.parse(stored) as DndSession;
-      getRoomState(win, saved)
-        .then(() => {
-          win.history.replaceState(
-            {},
-            "",
-            `${win.location.pathname}${win.location.search}#room=${saved.roomId},${saved.collabKey}`,
-          );
-          setSession(saved);
-        })
-        .catch(() => win.sessionStorage.removeItem(savedSessionKey(saved.roomId)))
-        .finally(() => setChecking(false));
-    } catch {
-      win.sessionStorage.removeItem(savedSessionKey("demo"));
-      setChecking(false);
-    }
+    getCurrentSession(win)
+      .then((saved) => {
+        win.history.replaceState(
+          {},
+          "",
+          `${win.location.pathname}${win.location.search}#room=${saved.roomId},${saved.collabKey}`,
+        );
+        setSession(saved);
+      })
+      .catch(() => setSession(null))
+      .finally(() => setChecking(false));
   }, []);
 
-  const selectRole = (nextRole: DndRole) => {
-    setRole(nextRole);
-    setAccessKey(import.meta.env.DEV ? `${nextRole}-key` : "");
-    setError("");
-  };
-
-  const submit = async (event: FormEvent) => {
+  const submitLogin = async (event: FormEvent) => {
     event.preventDefault();
     const win = rootRef.current?.ownerDocument.defaultView;
-    if (!win || !roomId.trim() || !accessKey) {
-      setError("Укажите комнату и ключ доступа.");
+    if (!win || !boardName.trim() || !login.trim() || !password) {
+      setError("Укажите название доски, логин и пароль.");
       return;
     }
     setSubmitting(true);
@@ -69,22 +60,18 @@ export const DndGate = ({
     try {
       const nextSession = await dndFetch<DndSession>(
         win,
-        `/api/dnd/rooms/${encodeURIComponent(roomId.trim())}/join`,
-        undefined,
+        "/api/dnd/auth/login",
         {
           method: "POST",
-          body: JSON.stringify({ role, accessKey }),
+          body: JSON.stringify({ boardName, login, password }),
         },
-      );
-      win.sessionStorage.setItem(
-        savedSessionKey(nextSession.roomId),
-        JSON.stringify(nextSession),
       );
       win.history.replaceState(
         {},
         "",
         `${win.location.pathname}${win.location.search}#room=${nextSession.roomId},${nextSession.collabKey}`,
       );
+      setCurrentPassword(nextSession.mustChangePassword ? password : "");
       setSession(nextSession);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось войти");
@@ -93,70 +80,168 @@ export const DndGate = ({
     }
   };
 
-  if (session) {
+  const submitPasswordChange = async (event: FormEvent) => {
+    event.preventDefault();
+    const win = rootRef.current?.ownerDocument.defaultView;
+    if (!win || !session) {
+      return;
+    }
+    if (newPassword !== confirmation) {
+      setError("Новый пароль и подтверждение не совпадают.");
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const nextSession = await dndFetch<DndSession>(
+        win,
+        "/api/dnd/auth/change-password",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+          }),
+        },
+      );
+      setSession(nextSession);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "Не удалось сменить пароль",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (ownerMode) {
+    return <OwnerPanel />;
+  }
+
+  if (session && !session.mustChangePassword) {
     return <>{children(session)}</>;
   }
 
   return (
     <div className="dnd-gate" ref={rootRef}>
       <main className="dnd-gate__panel">
-        <div className="dnd-gate__sigil" aria-hidden="true">20</div>
-        <p className="dnd-gate__overline">САМОСТОЯТЕЛЬНЫЙ СТОЛ · EXCALIDRAW + LSS</p>
+        <div className="dnd-gate__sigil" aria-hidden="true">
+          20
+        </div>
+        <p className="dnd-gate__overline">
+          САМОСТОЯТЕЛЬНЫЙ СТОЛ · EXCALIDRAW + LSS
+        </p>
         <h1>Dungeons &amp; Dragons</h1>
         <p className="dnd-gate__lead">
-          Общая карта для мастера и игроков. Листы и броски остаются связаны с персонажами.
+          {session?.mustChangePassword
+            ? `Доска «${session.boardName}». Замените временный пароль мастера перед началом работы.`
+            : "Войдите на свою доску. Название, логин и пароль выдаёт мастер или владелец сервера."}
         </p>
         {checking ? (
-          <p className="dnd-gate__status" role="status">Восстанавливаем сессию…</p>
-        ) : (
-          <form onSubmit={submit}>
+          <p className="dnd-gate__status" role="status">
+            Восстанавливаем сессию…
+          </p>
+        ) : session?.mustChangePassword ? (
+          <form onSubmit={submitPasswordChange}>
             <label className="dnd-gate__field">
-              <span>Комната</span>
-              <input
-                value={roomId}
-                onChange={(event) => setRoomId(event.target.value)}
-                autoComplete="off"
-                required
-              />
-            </label>
-            <fieldset className="dnd-gate__roles">
-              <legend>Ваша роль</legend>
-              <button
-                type="button"
-                className={role === "gm" ? "is-active" : ""}
-                onClick={() => selectRole("gm")}
-                aria-pressed={role === "gm"}
-              >
-                Мастер
-              </button>
-              <button
-                type="button"
-                className={role === "player" ? "is-active" : ""}
-                onClick={() => selectRole("player")}
-                aria-pressed={role === "player"}
-              >
-                Игрок
-              </button>
-            </fieldset>
-            <label className="dnd-gate__field">
-              <span>Ключ доступа</span>
+              <span>Временный пароль</span>
               <input
                 type="password"
-                value={accessKey}
-                onChange={(event) => setAccessKey(event.target.value)}
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
                 autoComplete="current-password"
                 required
               />
             </label>
-            {error && <p className="dnd-gate__error" role="alert">{error}</p>}
-            <button className="dnd-gate__submit" type="submit" disabled={submitting}>
+            <label className="dnd-gate__field">
+              <span>Новый постоянный пароль</span>
+              <input
+                type="password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                autoComplete="new-password"
+                minLength={10}
+                maxLength={128}
+                required
+              />
+            </label>
+            <label className="dnd-gate__field">
+              <span>Повторите новый пароль</span>
+              <input
+                type="password"
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+                autoComplete="new-password"
+                minLength={10}
+                maxLength={128}
+                required
+              />
+            </label>
+            {error && (
+              <p className="dnd-gate__error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              className="dnd-gate__submit"
+              type="submit"
+              disabled={submitting}
+            >
+              {submitting ? "Сохраняем…" : "Установить пароль и войти"}
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={submitLogin}>
+            <label className="dnd-gate__field">
+              <span>Название доски</span>
+              <input
+                value={boardName}
+                onChange={(event) => setBoardName(event.target.value)}
+                autoComplete="off"
+                required
+              />
+            </label>
+            <label className="dnd-gate__field">
+              <span>Логин</span>
+              <input
+                value={login}
+                onChange={(event) => setLogin(event.target.value)}
+                autoComplete="username"
+                required
+              />
+            </label>
+            <label className="dnd-gate__field">
+              <span>Пароль</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            {error && (
+              <p className="dnd-gate__error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              className="dnd-gate__submit"
+              type="submit"
+              disabled={submitting}
+            >
               {submitting ? "Подключаем…" : "Войти за стол"}
             </button>
           </form>
         )}
-        <p className="dnd-gate__footnote">
-          Для локального запуска: gm-key / player-key. В production ключи задаются на сервере.
-        </p>
+        {!session?.mustChangePassword && (
+          <p className="dnd-gate__footnote">
+            {import.meta.env.DEV
+              ? "Локальная доска demo: Gamemaster / gm-key или player / player-key."
+              : "Доступ к доске настраивает её мастер."}{" "}
+            <a href="/owner">Панель владельца сервера</a>
+          </p>
+        )}
       </main>
     </div>
   );

@@ -1,13 +1,18 @@
-import type { DiceRollPayload, HealthChangedPayload } from "@longstoryshort/vtt-sdk";
+import type {
+  DiceRollPayload,
+  HealthChangedPayload,
+} from "@longstoryshort/vtt-sdk";
 
 export type DndRole = "gm" | "player";
 
 export interface DndSession {
-  token: string;
   roomId: string;
+  boardName: string;
   role: DndRole;
+  login: string;
   characterId: string | null;
   collabKey: string;
+  mustChangePassword: boolean;
 }
 
 export interface DndCharacter {
@@ -16,7 +21,25 @@ export interface DndCharacter {
   x: number;
   y: number;
   color: string;
+  avatarUrl?: string | null;
   health: HealthChangedPayload;
+}
+
+export interface DndPlayer {
+  id: string;
+  login: string;
+  characterId: string;
+  characterName: string;
+  sheetUrl: string;
+  avatarUrl: string | null;
+}
+
+export interface DndOwnerBoard {
+  id: string;
+  name: string;
+  createdAt: number;
+  playerCount: number;
+  mustChangePassword: boolean;
 }
 
 export interface DndChatMessage {

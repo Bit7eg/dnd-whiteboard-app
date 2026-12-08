@@ -12,6 +12,7 @@
     "test": "node ../tests/dnd-e2e.mjs"
   },
   "dependencies": {
+    "sharp": "0.35.6",
     "socket.io": "4.8.1"
   }
 }

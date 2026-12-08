@@ -557,7 +557,7 @@ class Collab extends PureComponent<CollabProps, CollabState> {
             ? window.location.origin
             : import.meta.env.VITE_APP_WS_SERVER_URL,
           {
-            auth: { token: this.props.dndSession.token },
+            auth: {},
             transports: ["websocket", "polling"],
           },
         ),
