@@ -16,6 +16,10 @@ import {
 
 import ExcalidrawApp from "../App";
 
+import type { ReactNode } from "react";
+
+import type { DndSession } from "../dnd/types";
+
 const { h } = window;
 
 Object.defineProperty(window, "crypto", {
@@ -28,6 +32,24 @@ Object.defineProperty(window, "crypto", {
     },
   },
 });
+
+// Test the upstream collaboration editor independently of the DnD shell.
+vi.mock("../dnd/DndGate", () => ({
+  DndGate: ({ children }: { children: (session: DndSession) => ReactNode }) =>
+    children({
+      roomId: "test-room",
+      boardName: "Test board",
+      role: "gm",
+      login: "Gamemaster",
+      characterId: null,
+      collabKey: "test-key",
+      mustChangePassword: false,
+    }),
+}));
+
+vi.mock("../dnd/DndOverlay", () => ({
+  DndOverlay: () => null,
+}));
 
 vi.mock("../../excalidraw-app/data/firebase.ts", () => {
   const loadFromFirebase = async () => null;
