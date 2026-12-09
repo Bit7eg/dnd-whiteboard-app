@@ -5,6 +5,11 @@ DND_DATA_FILE=server/data/production.json
 DND_ASSET_DIR=server/data/avatars
 DND_OWNER_KEY=replace-with-a-long-random-owner-secret
 
+# Long Story Short Character API. The callback is fixed to:
+# https://inkandroll.ru/lss/callback/
+# Leave empty until LSS issues the OAuth client_id.
+DND_LSS_CLIENT_ID=
+
 # Used only when migrating the old single-room storage format.
 # New installations do not need these values.
 # DND_GM_KEY=legacy-gm-key

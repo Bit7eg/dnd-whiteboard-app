@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
 import { dndFetch } from "./api";
+import { LssControls } from "./LssControls";
 import type { DndPlayer, DndSession } from "./types";
 
 const readAvatar = (win: Window, file: File) =>
@@ -228,6 +229,8 @@ export const PlayersPanel = ({
               Переименовать
             </button>
           </form>
+
+          <LssControls win={win} session={session} />
 
           <section className="dnd-players__list" aria-label="Игроки доски">
             <h3>Участники</h3>

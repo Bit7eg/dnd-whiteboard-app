@@ -53,10 +53,23 @@ export interface DndChatMessage {
   timestamp: number;
 }
 
+export interface DndLssState {
+  configured: boolean;
+  authorized: boolean;
+  connected: boolean;
+}
+
+export interface DndLssStatus extends DndLssState {
+  roomId: string | null;
+  roomCode: string | null;
+  lastError: string;
+}
+
 export interface DndRoomState {
   revision: number;
   characters: DndCharacter[];
   chat: DndChatMessage[];
+  lss: DndLssState;
 }
 
 export type OutboxPayload =

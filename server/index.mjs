@@ -24,6 +24,7 @@ import {
   validatePassword,
   verifyPassword,
 } from "./auth.mjs";
+import { createLssIntegration } from "./lss.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const isProduction = process.env.NODE_ENV === "production";
@@ -34,6 +35,18 @@ const dataFile =
 const assetDirectory =
   process.env.DND_ASSET_DIR || path.resolve(`${dataFile}.assets`);
 const ownerKey = process.env.DND_OWNER_KEY || (isProduction ? "" : "owner-key");
+const lssClientId = String(process.env.DND_LSS_CLIENT_ID || "").trim();
+const lssRedirectUri =
+  process.env.DND_LSS_REDIRECT_URI ||
+  (isProduction
+    ? "https://inkandroll.ru/lss/callback/"
+    : `http://127.0.0.1:${port}/lss/callback/`);
+const lssApiOrigin =
+  (!isProduction && process.env.DND_LSS_API_ORIGIN) ||
+  "https://api.longstoryshort.app";
+const lssAuthorizeUrl =
+  (!isProduction && process.env.DND_LSS_AUTHORIZE_URL) ||
+  "https://longstoryshort.app/oauth/authorize/";
 const SESSION_COOKIE = "dnd_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_PLAYERS_PER_BOARD = 30;
@@ -210,6 +223,7 @@ if (boards.size) {
 const sessions = new Map();
 const loginAttempts = new Map();
 let io;
+let lssIntegration;
 
 const json = (response, status, body, extraHeaders = {}) => {
   response.writeHead(status, {
@@ -409,9 +423,15 @@ const requireSameOrigin = (request) => {
 const publicBoard = (board) => ({
   revision: board.revision,
   characters: board.characters.map(
-    ({ sheetUrl: _sheetUrl, ...character }) => character,
+    ({ sheetUrl: _sheetUrl, lssSnapshotVersion: _version, ...character }) =>
+      character,
   ),
   chat: board.chat,
+  lss: lssIntegration?.publicState(board) || {
+    configured: false,
+    authorized: false,
+    connected: false,
+  },
 });
 
 const characterFor = (session, characterId) => {
@@ -521,6 +541,21 @@ const updateBoardAndEmit = (board) => {
   io?.to(`dnd:${board.id}`).emit("dnd:state", publicBoard(board));
 };
 
+lssIntegration = createLssIntegration({
+  boards,
+  clientId: lssClientId,
+  redirectUri: lssRedirectUri,
+  apiOrigin: lssApiOrigin,
+  authorizeUrl: lssAuthorizeUrl,
+  ownerKey,
+  persist,
+  applyEvent: updateBoardAndEmit,
+  emitState: (board) =>
+    io?.to(`dnd:${board.id}`).emit("dnd:state", publicBoard(board)),
+  randomUUID,
+  newSecret,
+});
+
 const attemptKey = (request, boardName, login) => {
   const ip =
     String(request.headers["x-forwarded-for"] || "")
@@ -571,6 +606,17 @@ const httpServer = createServer(async (request, response) => {
 
     if (request.method === "GET" && url.pathname === "/api/health") {
       return json(response, 200, { ok: true });
+    }
+
+    if (request.method === "GET" && url.pathname === "/lss/callback/") {
+      const location = await lssIntegration.callback(url.searchParams);
+      const appOrigin = (!isProduction && process.env.DND_LSS_APP_ORIGIN) || "";
+      response.writeHead(302, {
+        location: appOrigin ? new URL(location, appOrigin).href : location,
+        "cache-control": "no-store",
+      });
+      response.end();
+      return;
     }
 
     if (url.pathname === "/api/dnd/auth/login" && request.method === "POST") {
@@ -707,6 +753,25 @@ const httpServer = createServer(async (request, response) => {
       session.board.name = name;
       persist();
       return json(response, 200, { name });
+    }
+
+    const lssMatch = url.pathname.match(
+      /^\/api\/dnd\/boards\/([a-zA-Z0-9_-]+)\/lss(?:\/(connect))?$/,
+    );
+    if (lssMatch && ["GET", "POST", "DELETE"].includes(request.method)) {
+      const session = requireGm(request, lssMatch[1]);
+      if (request.method === "GET" && !lssMatch[2]) {
+        return json(response, 200, lssIntegration.status(session.board));
+      }
+      if (request.method === "POST" && lssMatch[2] === "connect") {
+        return json(response, 200, {
+          url: lssIntegration.authorize(session.board),
+        });
+      }
+      if (request.method === "DELETE" && !lssMatch[2]) {
+        lssIntegration.disconnect(session.board);
+        return json(response, 200, lssIntegration.status(session.board));
+      }
     }
 
     const playersMatch = url.pathname.match(
@@ -1195,6 +1260,8 @@ io.on("connection", (socket) => {
     io.to(channelRoom).emit("room-user-change", [...(clients || [])]);
   });
 });
+
+lssIntegration.restore();
 
 httpServer.listen(port, host, () => {
   console.log(`DnD server listening on http://${host}:${port}`);

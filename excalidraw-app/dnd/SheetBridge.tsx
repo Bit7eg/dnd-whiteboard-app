@@ -15,6 +15,7 @@ export const SheetBridge = ({
   socket,
   characterId,
   visible,
+  characterApiAuthorized,
   onClose,
 }: {
   win: Window;
@@ -22,6 +23,7 @@ export const SheetBridge = ({
   socket: Socket;
   characterId: string;
   visible: boolean;
+  characterApiAuthorized: boolean;
   onClose: () => void;
 }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -56,12 +58,16 @@ export const SheetBridge = ({
       targetOrigin: origin,
     });
     const unsubscribe = source.onEvent((event) => {
-      if (event.type !== "dnd:health" && event.type !== "lss:roll") {
+      if (
+        characterApiAuthorized ||
+        (event.type !== "dnd:health" && event.type !== "lss:roll")
+      ) {
         return;
       }
-      const outboxEvent = event.type === "dnd:health"
-        ? { type: "health" as const, payload: event.payload }
-        : { type: "roll" as const, payload: event.payload };
+      const outboxEvent =
+        event.type === "dnd:health"
+          ? { type: "health" as const, payload: event.payload }
+          : { type: "roll" as const, payload: event.payload };
       void enqueueSheetEvent(win, session, outboxEvent)
         .then(() => flushOutbox(win, session, socket))
         .catch((caught) => setError(caught.message));
@@ -70,7 +76,7 @@ export const SheetBridge = ({
       unsubscribe();
       source.dispose();
     };
-  }, [characterId, session, sheetUrl, socket, win]);
+  }, [characterApiAuthorized, characterId, session, sheetUrl, socket, win]);
 
   return (
     <aside
@@ -84,9 +90,15 @@ export const SheetBridge = ({
           <strong>Лист персонажа</strong>
           <span>Long Story Short</span>
         </div>
-        <button type="button" onClick={onClose} aria-label="Закрыть лист">×</button>
+        <button type="button" onClick={onClose} aria-label="Закрыть лист">
+          ×
+        </button>
       </div>
-      {error && <p className="dnd-sheet__error" role="alert">{error}</p>}
+      {error && (
+        <p className="dnd-sheet__error" role="alert">
+          {error}
+        </p>
+      )}
       {sheetUrl ? (
         <iframe
           ref={iframeRef}

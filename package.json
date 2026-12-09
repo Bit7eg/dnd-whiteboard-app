@@ -63,7 +63,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:server": "node server/index.mjs",
     "start:selfhosted": "node scripts/selfhosted.mjs",
-    "test:dnd": "node tests/dnd-e2e.mjs && node tests/access-e2e.mjs",
+    "test:dnd": "node tests/dnd-e2e.mjs && node tests/access-e2e.mjs && node tests/lss-api-e2e.mjs",
     "build:app:docker": "pnpm --dir excalidraw-app build:app:docker",
     "build:app": "pnpm --dir excalidraw-app build:app",
     "build:common": "pnpm --dir packages/common build:esm",

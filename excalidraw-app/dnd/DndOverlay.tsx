@@ -36,6 +36,7 @@ export const DndOverlay = ({
     revision: 0,
     characters: [],
     chat: [],
+    lss: { configured: false, authorized: false, connected: false },
   });
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -84,6 +85,28 @@ export const DndOverlay = ({
       setSocket(null);
     };
   }, [session, win]);
+
+  useEffect(() => {
+    const URLConstructor = (win as unknown as { URL: typeof URL }).URL;
+    const url = new URLConstructor(win.location.href);
+    const outcome = url.searchParams.get("lss");
+    if (!outcome) {
+      return;
+    }
+    setNotice(
+      outcome === "connected"
+        ? "Long Story Short подключён. Передайте игрокам код комнаты в разделе «Игроки»."
+        : outcome === "denied"
+        ? "Подключение Long Story Short отменено."
+        : "Не удалось подключить Long Story Short. Повторите попытку.",
+    );
+    url.searchParams.delete("lss");
+    win.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, [win]);
 
   useEffect(() => {
     const refresh = () => setViewportVersion((version) => version + 1);
@@ -332,6 +355,7 @@ export const DndOverlay = ({
           socket={socket}
           characterId={ownCharacter.id}
           visible={openCharacterId === ownCharacter.id}
+          characterApiAuthorized={room.lss.authorized}
           onClose={() => setOpenCharacterId(null)}
         />
       )}
@@ -343,6 +367,7 @@ export const DndOverlay = ({
           socket={socket}
           characterId={visibleSheetCharacter}
           visible
+          characterApiAuthorized={room.lss.authorized}
           onClose={() => setOpenCharacterId(null)}
         />
       )}

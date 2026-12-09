@@ -583,6 +583,78 @@
   }
 }
 
+.dnd-lss {
+  display: grid;
+  gap: 14px;
+  padding: 20px 0;
+  border-bottom: 1px solid oklch(0.85 0.02 90);
+
+  p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  &__heading,
+  &__actions,
+  &__room-code {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  &__heading {
+    justify-content: space-between;
+
+    h3 {
+      margin-bottom: 4px;
+    }
+  }
+
+  &__state {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: oklch(0.9 0.025 60);
+    color: oklch(0.35 0.06 40);
+    font-size: 12px;
+    font-weight: 700;
+
+    &.is-connected {
+      background: oklch(0.9 0.04 150);
+      color: oklch(0.3 0.07 150);
+    }
+  }
+
+  &__room-code {
+    justify-content: space-between;
+    padding: 12px;
+    border: 1px solid oklch(0.75 0.025 90);
+    border-radius: 8px;
+
+    > div {
+      display: grid;
+      gap: 4px;
+    }
+
+    span {
+      font-size: 12px;
+    }
+
+    code {
+      font: 700 22px ui-monospace, monospace;
+      letter-spacing: 0.12em;
+    }
+  }
+
+  &__error {
+    padding: 10px 12px;
+    border-radius: 7px;
+    background: oklch(0.93 0.035 30);
+    color: oklch(0.38 0.14 25);
+  }
+}
+
 @media (max-width: 640px) {
   .dnd-players-backdrop {
     padding: 8px;
@@ -613,5 +685,12 @@
       align-items: stretch;
       flex-direction: column;
     }
+  }
+
+  .dnd-lss__heading,
+  .dnd-lss__actions,
+  .dnd-lss__room-code {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
