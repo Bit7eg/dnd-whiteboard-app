@@ -529,9 +529,13 @@ try {
   const firstSceneSocket = await connectSocket(gmCookie, "scene");
   const secondSceneSocket = await connectSocket(secondGm.cookie, "scene");
   let firstReceivedForeignScene = false;
+  const sceneJoins = [firstSceneSocket, secondSceneSocket].map(
+    (socket) =>
+      new Promise((resolve) => socket.once("room-user-change", resolve)),
+  );
   firstSceneSocket.emit("join-room", firstBoard.id);
   secondSceneSocket.emit("join-room", secondBoard.id);
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await Promise.all(sceneJoins);
   firstSceneSocket.on("client-broadcast", () => {
     firstReceivedForeignScene = true;
   });
