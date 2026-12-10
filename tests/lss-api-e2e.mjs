@@ -372,7 +372,37 @@ try {
     id: "6540000000000000000000aa",
     characterId,
     roll: {
-      record: { notation: "1d20 + 5", total: 20 },
+      record: {
+        formula: "2d20kh1+1",
+        notation: "1d20+1",
+        parts: [
+          {
+            type: "dice",
+            notation: "2d20kh1",
+            sides: 20,
+            faces: [
+              {
+                value: 4,
+                initial: 4,
+                sides: 20,
+                kept: false,
+                flags: ["drop"],
+              },
+              {
+                value: 18,
+                initial: 18,
+                sides: 20,
+                kept: true,
+                flags: [],
+              },
+            ],
+            value: 18,
+          },
+          { type: "op", op: "+" },
+          { type: "number", value: 1 },
+        ],
+        total: 19,
+      },
       display: { title: "Атака длинным мечом" },
     },
   };
@@ -383,11 +413,15 @@ try {
       async () => (await page.locator("[data-roll-id]").count()) === 1,
       "Roll was not delivered exactly once",
     );
-    const text = await page.locator("[data-roll-id]").innerText();
+    const rollCard = page.locator("[data-roll-id]");
+    const text = await rollCard.innerText();
     assert.match(text, /Атака длинным мечом/);
-    assert.match(text, /1d20 \+ 5/);
-    assert.match(text, /20/);
-    assert.doesNotMatch(text, /1d20 \+ 5 = 20/);
+    assert.match(text, /19/);
+    assert.deepEqual(
+      await rollCard.locator(".dnd-chat__roll small").allTextContents(),
+      ["2d20kh1+1", "18+1"],
+    );
+    assert.doesNotMatch(text, /1d20\+1/);
   }
 
   await playerPage.getByTestId(`token-${characterId}`).dblclick();
@@ -498,6 +532,8 @@ try {
   const board = JSON.parse(stored).boards.demo;
   assert.equal(Object.keys(board.lssEventIds).length, 3);
   assert.equal(board.chat.length, 3);
+  assert.equal(board.chat[0].rolls[0].formula, "2d20kh1+1");
+  assert.equal(board.chat[0].rolls[0].breakdown, "18+1");
   assert.equal(board.chat[1].kind, "spell");
   assert.equal(board.chat[1].rolls.length, 2);
   assert.equal(board.chat[2].rolls.length, 0);

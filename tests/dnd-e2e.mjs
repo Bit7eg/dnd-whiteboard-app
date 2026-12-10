@@ -215,6 +215,20 @@ try {
   watchErrors(player, "Player");
 
   await Promise.all([login(gm, "gm"), login(player, "player")]);
+  await gm.getByTestId("main-menu-trigger").click();
+  assert.equal(await gm.getByText("Excalidraw+", { exact: true }).count(), 0);
+  assert.equal(
+    await gm
+      .locator('a[href*="app.excalidraw.com"], a[href*="excalidraw.com/plus"]')
+      .count(),
+    0,
+  );
+  await gm.screenshot({
+    path: path.join(artifacts, "menu-without-plus.png"),
+    fullPage: true,
+  });
+  await gm.keyboard.press("Escape");
+  console.log("PASS Excalidraw+ links are hidden");
   const [gmPid, playerPid] = await Promise.all([
     browserProcessId(gmBrowser),
     browserProcessId(playerBrowser),
@@ -408,14 +422,22 @@ try {
         .getAttribute("data-hp-percent")) === "50",
     "Half HP did not reach the GM",
   );
-  assert.match(await hpColor(gm, "character-a"), /85\)$/);
+  assert.match(await hpColor(gm, "character-a"), /95\)$/);
+  await gm.screenshot({
+    path: path.join(artifacts, "hp-half.png"),
+    fullPage: true,
+  });
   await sheet.getByLabel("Текущие HP").fill("2");
   await sheet.getByRole("button", { name: "Сохранить в листе" }).click();
   await eventually(
     async () => (await hpText(gm)) === "2 / 32",
     "Low HP did not reach the GM",
   );
-  assert.match(await hpColor(gm, "character-a"), /32\.5\)$/);
+  assert.match(await hpColor(gm, "character-a"), /33\.75\)$/);
+  await gm.screenshot({
+    path: path.join(artifacts, "hp-low.png"),
+    fullPage: true,
+  });
   console.log("PASS green, yellow and red HP color interpolation");
 
   await sheet.getByLabel("Текущие HP").fill("21");

@@ -387,6 +387,43 @@ export const createLssIntegration = ({
     return true;
   };
 
+  const formatRollPart = (part) => {
+    if (!part || typeof part !== "object") {
+      return null;
+    }
+    if (
+      (part.type === "dice" ||
+        part.type === "group" ||
+        part.type === "number") &&
+      Number.isFinite(part.value)
+    ) {
+      return String(part.value);
+    }
+    if (part.type === "op" && typeof part.op === "string") {
+      return clean(part.op, 3);
+    }
+    if (part.type === "open") {
+      return `${clean(part.fn || "", 32)}(`;
+    }
+    if (part.type === "close") {
+      return ")";
+    }
+    if (part.type === "comma") {
+      return ",";
+    }
+    return null;
+  };
+
+  const formatRollBreakdown = (parts) => {
+    if (!Array.isArray(parts) || parts.length === 0) {
+      return "";
+    }
+    const formatted = parts.map(formatRollPart);
+    return formatted.every((part) => typeof part === "string")
+      ? clean(formatted.join(""), 500)
+      : "";
+  };
+
   const normalizeRoll = (roll) => {
     const record = roll?.record;
     if (
@@ -400,7 +437,7 @@ export const createLssIntegration = ({
     return {
       title: clean(display.title || "Бросок", 160),
       formula: clean(record.formula || notation, 500),
-      breakdown: notation,
+      breakdown: formatRollBreakdown(record.parts),
       total: String(record.total),
     };
   };

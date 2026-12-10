@@ -321,6 +321,19 @@ export const DndOverlay = ({
             health.max > 0
               ? Math.max(0, Math.min(100, (health.current / health.max) * 100))
               : 0;
+          const lowerHealthHalf = healthPercent <= 50;
+          const healthSegmentPercent = lowerHealthHalf
+            ? healthPercent
+            : healthPercent - 50;
+          const healthLightness = lowerHealthHalf
+            ? 0.58 + healthSegmentPercent * 0.004
+            : 0.78 - healthSegmentPercent * 0.0046;
+          const healthChroma = lowerHealthHalf
+            ? 0.19 - healthSegmentPercent * 0.0006
+            : 0.16 - healthSegmentPercent * 0.0002;
+          const healthHue = lowerHealthHalf
+            ? 25 + healthSegmentPercent * 1.4
+            : 95 + healthSegmentPercent;
           return (
             <button
               type="button"
@@ -332,7 +345,7 @@ export const DndOverlay = ({
                   top: point.y,
                   transform: `translate(-50%, -50%) scale(${appState.zoom.value})`,
                   "--token-color": character.color,
-                  "--hp-color": `oklch(0.48 0.13 ${25 + healthPercent * 1.2})`,
+                  "--hp-color": `oklch(${healthLightness} ${healthChroma} ${healthHue})`,
                 } as React.CSSProperties
               }
               onPointerDown={(event) => startDrag(event, character)}
