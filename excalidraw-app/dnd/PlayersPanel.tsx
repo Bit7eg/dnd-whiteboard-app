@@ -1,29 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
 
 import { dndFetch } from "./api";
+import { readAvatar } from "./avatar";
 import { LssControls } from "./LssControls";
-import type { DndPlayer, DndSession } from "./types";
 
-const readAvatar = (win: Window, file: File) =>
-  new Promise<string>((resolve, reject) => {
-    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      reject(new Error("Выберите PNG, JPEG или WebP."));
-      return;
-    }
-    if (file.size > 4 * 1024 * 1024) {
-      reject(new Error("Изображение должно быть не больше 4 МБ."));
-      return;
-    }
-    const FileReaderConstructor = (
-      win as unknown as { FileReader: typeof FileReader }
-    ).FileReader;
-    const reader = new FileReaderConstructor();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () =>
-      reject(new Error("Не удалось прочитать изображение."));
-    reader.readAsDataURL(file);
-  });
+import type { FormEvent } from "react";
+import type { DndPlayer, DndSession } from "./types";
 
 export const PlayersPanel = ({
   win,
@@ -42,6 +24,7 @@ export const PlayersPanel = ({
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [characterName, setCharacterName] = useState("");
+  const [role, setRole] = useState<"player" | "trusted">("player");
   const [sheetUrl, setSheetUrl] = useState("");
   const [avatarData, setAvatarData] = useState("");
   const [removeAvatar, setRemoveAvatar] = useState(false);
@@ -75,6 +58,7 @@ export const PlayersPanel = ({
     setLogin("");
     setPassword("");
     setCharacterName("");
+    setRole("player");
     setSheetUrl("");
     setAvatarData("");
     setRemoveAvatar(false);
@@ -85,6 +69,7 @@ export const PlayersPanel = ({
     setLogin(player.login);
     setPassword("");
     setCharacterName(player.characterName);
+    setRole(player.role);
     setSheetUrl(player.sheetUrl);
     setAvatarData("");
     setRemoveAvatar(false);
@@ -101,6 +86,7 @@ export const PlayersPanel = ({
       const payload: Record<string, unknown> = {
         login,
         characterName,
+        role,
         sheetUrl,
         avatarData: avatarData || undefined,
         removeAvatar,
@@ -255,7 +241,11 @@ export const PlayersPanel = ({
                     <div>
                       <strong>{player.characterName}</strong>
                       <span>
-                        {player.login} · {player.characterId}
+                        {player.login} ·{" "}
+                        {player.role === "trusted"
+                          ? "Доверенный игрок"
+                          : "Обычный игрок"}{" "}
+                        · {player.characterId}
                       </span>
                     </div>
                     <button type="button" onClick={() => editPlayer(player)}>
@@ -308,6 +298,18 @@ export const PlayersPanel = ({
                   maxLength={80}
                   required
                 />
+              </label>
+              <label>
+                Роль
+                <select
+                  value={role}
+                  onChange={(event) =>
+                    setRole(event.target.value as "player" | "trusted")
+                  }
+                >
+                  <option value="player">Обычный игрок</option>
+                  <option value="trusted">Доверенный игрок</option>
+                </select>
               </label>
               <label className="dnd-players__sheet-url">
                 Ссылка на лист Long Story Short

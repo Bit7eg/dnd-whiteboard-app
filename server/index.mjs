@@ -259,6 +259,9 @@ const parseCookies = (headers) => {
   return result;
 };
 
+const canEditBoard = (session) =>
+  session.role === "gm" || session.role === "trusted";
+
 const accountFor = (board, session) =>
   session.role === "gm"
     ? board.gm
@@ -286,6 +289,7 @@ const getSession = (headers) => {
 const publicPlayer = (player) => ({
   id: player.id,
   login: player.login,
+  role: player.trusted ? "trusted" : "player",
   characterId: player.characterId,
   characterName: player.characterName,
   sheetUrl: player.sheetUrl,
@@ -297,9 +301,19 @@ const sessionPayload = (session) => ({
   boardName: session.board.name,
   role: session.role,
   login: session.account.login,
-  characterId: session.role === "player" ? session.account.characterId : null,
+  characterId: session.role === "gm" ? null : session.account.characterId,
   collabKey: session.board.collabKey,
   mustChangePassword: Boolean(session.account.mustChangePassword),
+});
+
+const isPlayerCharacter = (board, characterId) =>
+  board.players.some((player) => player.characterId === characterId);
+
+const publicManagedCharacter = (character) => ({
+  id: character.id,
+  name: character.name,
+  sheetUrl: character.sheetUrl || null,
+  avatarUrl: character.avatarUrl || null,
 });
 
 const setSessionCookie = (response, token) => {
@@ -332,10 +346,12 @@ const clearSessionCookie = (response) => {
 
 const createSession = (response, board, account, role) => {
   const token = newSecret();
+  const effectiveRole =
+    role === "gm" ? "gm" : account.trusted ? "trusted" : "player";
   sessions.set(token, {
     boardId: board.id,
     userId: account.id,
-    role,
+    role: effectiveRole,
     authVersion: account.authVersion,
     expiresAt: Date.now() + SESSION_TTL_MS,
   });
@@ -380,6 +396,17 @@ const requireGm = (request, boardId) => {
   const session = requireSession(request, boardId);
   if (session.role !== "gm") {
     throw new HttpError(403, "Действие доступно только мастеру.");
+  }
+  return session;
+};
+
+const requireBoardEditor = (request, boardId) => {
+  const session = requireSession(request, boardId);
+  if (!canEditBoard(session)) {
+    throw new HttpError(
+      403,
+      "Действие доступно только мастеру или доверенному игроку.",
+    );
   }
   return session;
 };
@@ -440,7 +467,7 @@ const characterFor = (session, characterId) => {
   if (!board || !character) {
     return { error: [404, "Персонаж не найден"] };
   }
-  if (session.role !== "gm" && session.account.characterId !== characterId) {
+  if (!canEditBoard(session) && session.account.characterId !== characterId) {
     return { error: [403, "Можно работать только со своим персонажем"] };
   }
   return { board, character };
@@ -784,6 +811,12 @@ const httpServer = createServer(async (request, response) => {
     if (playersMatch && request.method === "POST") {
       const session = requireGm(request, playersMatch[1]);
       const body = await readJson(request);
+      if (
+        body.role !== undefined &&
+        !["player", "trusted"].includes(body.role)
+      ) {
+        throw new HttpError(400, "Неизвестная роль игрока.");
+      }
       if (session.board.players.length >= MAX_PLAYERS_PER_BOARD) {
         throw new HttpError(409, "Достигнут предел игроков на доске.");
       }
@@ -819,6 +852,7 @@ const httpServer = createServer(async (request, response) => {
         passwordHash: await hashPassword(password),
         mustChangePassword: false,
         authVersion: 1,
+        trusted: body.role === "trusted",
         characterId: reference.characterId,
         characterName,
         sheetUrl: reference.sheetUrl,
@@ -868,6 +902,7 @@ const httpServer = createServer(async (request, response) => {
       }
       const previousCharacterId = player.characterId;
       const body = await readJson(request);
+      let accessChanged = false;
       if (body.login !== undefined) {
         const login = validateLogin(body.login);
         const normalizedLogin = normalizeName(login);
@@ -909,6 +944,16 @@ const httpServer = createServer(async (request, response) => {
         player.characterId = reference.characterId;
         player.sheetUrl = reference.sheetUrl;
       }
+      if (body.role !== undefined) {
+        if (!["player", "trusted"].includes(body.role)) {
+          throw new HttpError(400, "Неизвестная роль игрока.");
+        }
+        const trusted = body.role === "trusted";
+        if (Boolean(player.trusted) !== trusted) {
+          player.trusted = trusted;
+          accessChanged = true;
+        }
+      }
       if (body.avatarData) {
         const previous = player.avatarUrl;
         player.avatarUrl = await saveAvatar(session.boardId, body.avatarData);
@@ -921,6 +966,9 @@ const httpServer = createServer(async (request, response) => {
         player.passwordHash = await hashPassword(
           validatePassword(body.password),
         );
+        accessChanged = true;
+      }
+      if (accessChanged) {
         player.authVersion += 1;
         revokeUserSessions(session.boardId, player.id);
       }
@@ -935,6 +983,92 @@ const httpServer = createServer(async (request, response) => {
       }
       updateBoardAndEmit(session.board);
       return json(response, 200, publicPlayer(player));
+    }
+
+    const charactersMatch = url.pathname.match(
+      /^\/api\/dnd\/boards\/([a-zA-Z0-9_-]+)\/characters$/,
+    );
+    if (charactersMatch && request.method === "GET") {
+      const session = requireBoardEditor(request, charactersMatch[1]);
+      return json(
+        response,
+        200,
+        session.board.characters
+          .filter(
+            (character) => !isPlayerCharacter(session.board, character.id),
+          )
+          .map(publicManagedCharacter),
+      );
+    }
+
+    const characterMatch = url.pathname.match(
+      /^\/api\/dnd\/boards\/([a-zA-Z0-9_-]+)\/characters\/([a-zA-Z0-9_-]+)$/,
+    );
+    if (characterMatch && ["PATCH", "DELETE"].includes(request.method)) {
+      const session = requireBoardEditor(request, characterMatch[1]);
+      if (isPlayerCharacter(session.board, characterMatch[2])) {
+        throw new HttpError(
+          403,
+          "Токен игрока настраивается в разделе управления игроками.",
+        );
+      }
+      const character = session.board.characters.find(
+        (entry) => entry.id === characterMatch[2],
+      );
+      if (!character) {
+        throw new HttpError(404, "Персонаж не найден.");
+      }
+      if (request.method === "DELETE") {
+        session.board.characters = session.board.characters.filter(
+          (entry) => entry.id !== character.id,
+        );
+        removeAvatar(session.boardId, character.avatarUrl);
+        updateBoardAndEmit(session.board);
+        return json(response, 200, { ok: true });
+      }
+      const body = await readJson(request);
+      if (body.name !== undefined) {
+        const name = cleanText(body.name);
+        if (!name) {
+          throw new HttpError(400, "Укажите имя персонажа.");
+        }
+        character.name = name;
+      }
+      if (body.sheetUrl !== undefined) {
+        if (body.sheetUrl === null || cleanText(body.sheetUrl) === "") {
+          character.sheetUrl = null;
+        } else {
+          const reference = parseCharacterReference(body.sheetUrl, {
+            isProduction,
+          });
+          if (
+            session.board.characters.some(
+              (entry) =>
+                entry.id !== character.id && entry.id === reference.characterId,
+            )
+          ) {
+            throw new HttpError(
+              409,
+              "Этот лист уже привязан к другому персонажу.",
+            );
+          }
+          character.id = reference.characterId;
+          character.sheetUrl = reference.sheetUrl;
+        }
+      }
+      if (body.avatarData) {
+        const previous = character.avatarUrl;
+        character.avatarUrl = await saveAvatar(
+          session.boardId,
+          body.avatarData,
+        );
+        removeAvatar(session.boardId, previous);
+      } else if (body.removeAvatar) {
+        removeAvatar(session.boardId, character.avatarUrl);
+        character.avatarUrl = null;
+      }
+      updateBoardAndEmit(session.board);
+      return json(response, 200, publicManagedCharacter(character));
     }
 
     const assetMatch = url.pathname.match(
@@ -1065,12 +1199,12 @@ io.on("connection", (socket) => {
   socket.on("server-broadcast", (boardId, encrypted, iv) => {
     if (
       boardId !== session.boardId ||
-      session.role !== "gm" ||
+      !canEditBoard(session) ||
       !encrypted ||
       !iv
     ) {
       socket.emit("dnd:error", {
-        message: "Только мастер может изменять сцену",
+        message: "Изменять сцену могут только мастер и доверенные игроки",
       });
       return;
     }
@@ -1083,7 +1217,12 @@ io.on("connection", (socket) => {
   });
 
   socket.on("server-volatile-broadcast", (boardId, encrypted, iv) => {
-    if (boardId === session.boardId && encrypted && iv) {
+    if (
+      boardId === session.boardId &&
+      canEditBoard(session) &&
+      encrypted &&
+      iv
+    ) {
       socket.to(`scene:${boardId}`).emit("client-broadcast", encrypted, iv);
     }
   });
@@ -1118,10 +1257,10 @@ io.on("connection", (socket) => {
   });
 
   socket.on("dnd:token:add", (payload, callback) => {
-    if (session.role !== "gm") {
+    if (!canEditBoard(session)) {
       return acknowledge(callback, {
         ok: false,
-        error: "Только мастер может добавлять персонажей",
+        error: "Добавлять персонажей могут только мастер и доверенные игроки",
         status: 403,
       });
     }
@@ -1170,7 +1309,7 @@ io.on("connection", (socket) => {
 
   const receiveSheetEvent = (type, payload, callback) => {
     if (
-      session.role !== "player" ||
+      session.role === "gm" ||
       !payload ||
       typeof payload !== "object" ||
       payload.characterId !== session.account.characterId
@@ -1224,16 +1363,23 @@ io.on("connection", (socket) => {
       }
       result.character.health = { current, max, temp };
     } else {
+      const title = cleanText(payload.title || "Бросок", 160);
       board.chat.push({
         id: randomUUID(),
         characterId: payload.characterId,
         characterName: cleanText(
           payload.characterName || result.character.name,
         ),
-        title: cleanText(payload.title || "Бросок", 160),
-        formula: cleanText(payload.formula || "", 160),
-        breakdown: cleanText(payload.breakdown || "", 160),
-        total: cleanText(payload.total || "", 80),
+        kind: "roll",
+        title,
+        rolls: [
+          {
+            title,
+            formula: cleanText(payload.formula || "", 500),
+            breakdown: cleanText(payload.breakdown || "", 500),
+            total: cleanText(payload.total || "", 80),
+          },
+        ],
         timestamp: Number(payload.timestamp) || Date.now(),
       });
       board.chat = board.chat.slice(-200);

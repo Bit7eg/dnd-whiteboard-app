@@ -383,7 +383,11 @@ try {
       async () => (await page.locator("[data-roll-id]").count()) === 1,
       "Roll was not delivered exactly once",
     );
-    assert.match(await page.locator("[data-roll-id]").innerText(), /20/);
+    const text = await page.locator("[data-roll-id]").innerText();
+    assert.match(text, /Атака длинным мечом/);
+    assert.match(text, /1d20 \+ 5/);
+    assert.match(text, /20/);
+    assert.doesNotMatch(text, /1d20 \+ 5 = 20/);
   }
 
   await playerPage.getByTestId(`token-${characterId}`).dblclick();
@@ -410,29 +414,94 @@ try {
     "HP after reconnect was not delivered",
   );
 
-  sendEvent("spell.cast", {
+  const spellEvent = {
     id: "6540000000000000000000bb",
     characterId,
-    spell: { name: "Огненный снаряд", castLevel: 1, payment: "spells" },
+    spell: {
+      name: "Огненный снаряд",
+      level: 1,
+      castLevel: 2,
+      payment: "spells",
+      card: {
+        description:
+          "Вы создаёте три сияющих дротика.\nКаждый дротик попадает в выбранное существо.",
+      },
+    },
     rolls: [
       {
         record: { notation: "1d20 + 6", total: 18 },
-        display: { title: "Огненный снаряд — атака" },
+        display: { title: "Атака заклинанием" },
+      },
+      {
+        record: { notation: "3d4 + 3", total: 10 },
+        display: { title: "Урон" },
       },
     ],
-  });
-  await eventually(
-    async () => (await gmPage.locator("[data-roll-id]").count()) === 2,
-    "Spell roll was not delivered",
-  );
+  };
+  sendEvent("spell.cast", spellEvent);
+  sendEvent("spell.cast", spellEvent);
+  for (const page of [gmPage, playerPage]) {
+    await eventually(
+      async () => (await page.locator("[data-roll-id]").count()) === 2,
+      "Grouped spell card was not delivered",
+    );
+    const spellCard = page.locator('[data-message-kind="spell"]');
+    assert.equal(await spellCard.count(), 1);
+    assert.equal(await spellCard.locator(".dnd-chat__roll").count(), 2);
+    assert.match(await spellCard.innerText(), /Круг сотворения: 2/);
+    assert.match(
+      await spellCard.innerText(),
+      /Вы создаёте три сияющих дротика/,
+    );
+    assert.match(await spellCard.innerText(), /Атака заклинанием/);
+    assert.match(await spellCard.innerText(), /3d4 \+ 3/);
+  }
+
+  const noRollSpellEvent = {
+    id: "6540000000000000000000cc",
+    characterId,
+    spell: {
+      name: "Волшебная рука",
+      level: 0,
+      castLevel: 0,
+      payment: "none",
+      card: {
+        description:
+          "Вы создаёте призрачную руку.\nОна исчезает, если оказывается далеко от вас.",
+      },
+    },
+    rolls: [],
+  };
+  sendEvent("spell.cast", noRollSpellEvent);
+  sendEvent("spell.cast", noRollSpellEvent);
+  for (const page of [gmPage, playerPage]) {
+    await eventually(
+      async () => (await page.locator("[data-roll-id]").count()) === 3,
+      "Spell without dice rolls was not delivered",
+    );
+    const noRollCard = page.locator('[data-message-kind="spell"]').last();
+    assert.equal(await noRollCard.locator(".dnd-chat__roll").count(), 0);
+    assert.match(await noRollCard.innerText(), /Волшебная рука/);
+    assert.match(await noRollCard.innerText(), /Вы создаёте призрачную руку/);
+    assert.equal(
+      await noRollCard
+        .locator(".dnd-chat__description")
+        .evaluate((element) => getComputedStyle(element).whiteSpace),
+      "pre-wrap",
+    );
+  }
 
   const stored = readFileSync(dataFile, "utf8");
   assert(!stored.includes("access-token-"));
   assert(!stored.includes("aaaaaaaaaaaaaaaaaaaaaaaa"));
   assert(!stored.includes("live-code"));
   const board = JSON.parse(stored).boards.demo;
-  assert.equal(Object.keys(board.lssEventIds).length, 2);
-  assert.equal(board.chat.length, 2);
+  assert.equal(Object.keys(board.lssEventIds).length, 3);
+  assert.equal(board.chat.length, 3);
+  assert.equal(board.chat[1].kind, "spell");
+  assert.equal(board.chat[1].rolls.length, 2);
+  assert.equal(board.chat[2].rolls.length, 0);
+  assert.match(board.chat[2].description, /\n/);
 
   const replay = await fetch(
     `${apiOrigin}/lss/callback/?code=live-code&state=${encodeURIComponent(
@@ -465,7 +534,8 @@ try {
       hp: true,
       reconnect: true,
       deduplicatedRolls: true,
-      spellRoll: true,
+      groupedSpellRolls: true,
+      spellDescriptionWithoutRolls: true,
       encryptedTokens: true,
       browserErrors: runtimeErrors.length,
     }),

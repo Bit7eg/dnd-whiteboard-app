@@ -4,6 +4,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import sharp from "../server/node_modules/sharp/dist/index.mjs";
 import { io } from "../excalidraw-app/node_modules/socket.io-client/build/esm/index.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -298,7 +299,61 @@ try {
     async () => (await gm.locator(".dnd-token").count()) === tokenCount + 1,
     "GM could not add a token",
   );
-  console.log("PASS GM and owned-player token movement");
+  const charactersDialog = gm.getByRole("dialog", {
+    name: "Персонажи мастера",
+  });
+  await charactersDialog.getByLabel("Имя персонажа").fill("Смотритель");
+  await charactersDialog
+    .getByLabel("Ссылка на лист Long Story Short (необязательно)")
+    .fill("/mock-sheet/master-warden");
+  const tokenImage = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: "#527568" },
+  })
+    .png()
+    .toBuffer();
+  await charactersDialog.getByLabel("Изображение токена").setInputFiles({
+    name: "warden.png",
+    mimeType: "image/png",
+    buffer: tokenImage,
+  });
+  await charactersDialog
+    .getByRole("button", { name: "Сохранить изменения" })
+    .click();
+  await charactersDialog
+    .getByRole("button", { name: "Сохранить изменения" })
+    .waitFor({
+      state: "detached",
+    });
+  await gm.getByTestId("token-master-warden").waitFor();
+  assert.match(
+    await gm.getByTestId("token-master-warden").innerText(),
+    /Смотритель/,
+  );
+  assert.equal(
+    await gm.getByTestId("token-master-warden").locator("img").count(),
+    1,
+  );
+  await gm.screenshot({
+    path: path.join(artifacts, "characters-panel.png"),
+    fullPage: true,
+  });
+  await charactersDialog
+    .getByRole("button", { name: "Закрыть управление персонажами" })
+    .click();
+  await gm.getByTestId("token-master-warden").dblclick();
+  await gm.locator(".dnd-sheet.is-visible").waitFor();
+  await gm.getByRole("button", { name: "Закрыть лист" }).click();
+  await gm.getByRole("button", { name: "Токены", exact: true }).click();
+  gm.once("dialog", (dialog) => dialog.accept());
+  await charactersDialog
+    .getByTestId("character-master-warden")
+    .getByRole("button", { name: "Удалить" })
+    .click();
+  await gm.getByTestId("token-master-warden").waitFor({ state: "detached" });
+  await charactersDialog
+    .getByRole("button", { name: "Закрыть управление персонажами" })
+    .click();
+  console.log("PASS editable and removable GM tokens, plus token movement");
 
   assert.deepEqual(
     runtimeErrors,
@@ -339,6 +394,30 @@ try {
   await player.getByTestId("token-character-a").dblclick();
   await player.locator(".dnd-sheet.is-visible").waitFor({ state: "visible" });
   const sheet = player.frameLocator(".dnd-sheet.is-visible iframe");
+  const hpColor = (page, characterId) =>
+    page
+      .getByTestId(`token-${characterId}`)
+      .evaluate((element) => element.style.getPropertyValue("--hp-color"));
+  assert.match(await hpColor(gm, "character-other"), /145\)$/);
+  await sheet.getByLabel("Текущие HP").fill("16");
+  await sheet.getByRole("button", { name: "Сохранить в листе" }).click();
+  await eventually(
+    async () =>
+      (await gm
+        .getByTestId("token-character-a")
+        .getAttribute("data-hp-percent")) === "50",
+    "Half HP did not reach the GM",
+  );
+  assert.match(await hpColor(gm, "character-a"), /85\)$/);
+  await sheet.getByLabel("Текущие HP").fill("2");
+  await sheet.getByRole("button", { name: "Сохранить в листе" }).click();
+  await eventually(
+    async () => (await hpText(gm)) === "2 / 32",
+    "Low HP did not reach the GM",
+  );
+  assert.match(await hpColor(gm, "character-a"), /32\.5\)$/);
+  console.log("PASS green, yellow and red HP color interpolation");
+
   await sheet.getByLabel("Текущие HP").fill("21");
   await sheet.getByLabel("Временные HP").fill("3");
   await sheet.getByRole("button", { name: "Сохранить в листе" }).click();
@@ -410,6 +489,7 @@ try {
   await player.getByTestId("token-character-a").dblclick();
   await player.locator(".dnd-sheet.is-visible").waitFor({ state: "visible" });
   const restoredSheet = player.frameLocator(".dnd-sheet.is-visible iframe");
+  await player.waitForTimeout(500);
   await playerContext.setOffline(true);
   await player.waitForTimeout(500);
   await restoredSheet.getByRole("button", { name: "Получить 3 урона" }).click();

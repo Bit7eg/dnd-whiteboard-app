@@ -1,21 +1,22 @@
-import {
-  sceneCoordsToViewportCoords,
-  viewportCoordsToSceneCoords,
-} from "@excalidraw/excalidraw";
+import { sceneCoordsToViewportCoords } from "@excalidraw/excalidraw";
 import { useEffect, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+
 import { io } from "socket.io-client";
-import type { Socket } from "socket.io-client";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { dndFetch, getRoomState } from "./api";
+import { CharactersPanel } from "./CharactersPanel";
 import { flushOutbox } from "./outbox";
 import { PlayersPanel } from "./PlayersPanel";
 import { SheetBridge } from "./SheetBridge";
-import type { DndAck, DndCharacter, DndRoomState, DndSession } from "./types";
 
 import "./DndOverlay.scss";
+
+import type { DndAck, DndCharacter, DndRoomState, DndSession } from "./types";
+
+import type { Socket } from "socket.io-client";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
 const emitAck = (
   socket: Socket,
@@ -43,6 +44,8 @@ export const DndOverlay = ({
   const [openCharacterId, setOpenCharacterId] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(true);
   const [playersOpen, setPlayersOpen] = useState(false);
+  const [charactersOpen, setCharactersOpen] = useState(false);
+  const [editCharacterId, setEditCharacterId] = useState<string | null>(null);
   const [boardName, setBoardName] = useState(session.boardName);
   const [notice, setNotice] = useState("");
   const [, setViewportVersion] = useState(0);
@@ -125,6 +128,7 @@ export const DndOverlay = ({
       if (event.key === "Escape") {
         setOpenCharacterId(null);
         setPlayersOpen(false);
+        setCharactersOpen(false);
         setChatOpen(false);
       }
     };
@@ -157,7 +161,11 @@ export const DndOverlay = ({
       const ack = await emitAck(socket, "dnd:token:add", {
         name: "Новый герой",
       });
-      if (!ack.ok) {
+      if (ack.ok && ack.characterId) {
+        setEditCharacterId(ack.characterId);
+        setCharactersOpen(true);
+        setNotice("");
+      } else {
         setNotice(ack.error || "Не удалось добавить персонажа");
       }
     } catch {
@@ -171,7 +179,7 @@ export const DndOverlay = ({
   ) => {
     if (
       event.button !== 0 ||
-      (session.role !== "gm" && session.characterId !== character.id)
+      (session.role === "player" && session.characterId !== character.id)
     ) {
       return;
     }
@@ -225,33 +233,62 @@ export const DndOverlay = ({
     }
   };
 
+  useEffect(() => {
+    if (
+      openCharacterId &&
+      !room.characters.some((character) => character.id === openCharacterId)
+    ) {
+      setOpenCharacterId(null);
+    }
+  }, [openCharacterId, room.characters]);
+
   const appState = excalidrawAPI.getAppState();
+  const canEditBoard = session.role !== "player";
   const ownCharacter = session.characterId
     ? room.characters.find((character) => character.id === session.characterId)
     : null;
-  const visibleSheetCharacter =
-    session.role === "gm" ? openCharacterId : session.characterId;
+  const visibleSheetCharacter = canEditBoard
+    ? openCharacterId
+    : openCharacterId === session.characterId
+    ? session.characterId
+    : null;
 
   return (
     <div className="dnd-layer">
       <div className="dnd-toolbar">
         <span className="dnd-toolbar__brand">
-          {boardName} · {session.role === "gm" ? "Мастер" : session.login}
+          {boardName} ·{" "}
+          {session.role === "gm"
+            ? "Мастер"
+            : session.role === "trusted"
+            ? `${session.login} · доверенный`
+            : session.login}
         </span>
         <span
           className={`dnd-toolbar__connection ${connected ? "is-online" : ""}`}
         >
           {connected ? "Синхронизировано" : "Оффлайн · outbox сохранён"}
         </span>
-        {session.role === "gm" && (
+        {canEditBoard && (
           <>
             <button type="button" onClick={addCharacter}>
               + Персонаж
             </button>
-            <button type="button" onClick={() => setPlayersOpen(true)}>
-              Игроки
+            <button
+              type="button"
+              onClick={() => {
+                setEditCharacterId(null);
+                setCharactersOpen(true);
+              }}
+            >
+              Токены
             </button>
           </>
+        )}
+        {session.role === "gm" && (
+          <button type="button" onClick={() => setPlayersOpen(true)}>
+            Игроки
+          </button>
         )}
         <button
           type="button"
@@ -278,12 +315,11 @@ export const DndOverlay = ({
             { sceneX: position.x, sceneY: position.y },
             appState,
           );
-          const owned =
-            session.role === "gm" || session.characterId === character.id;
+          const owned = canEditBoard || session.characterId === character.id;
           const health = character.health;
           const healthPercent =
             health.max > 0
-              ? Math.min(100, (health.current / health.max) * 100)
+              ? Math.max(0, Math.min(100, (health.current / health.max) * 100))
               : 0;
           return (
             <button
@@ -296,6 +332,7 @@ export const DndOverlay = ({
                   top: point.y,
                   transform: `translate(-50%, -50%) scale(${appState.zoom.value})`,
                   "--token-color": character.color,
+                  "--hp-color": `oklch(0.48 0.13 ${25 + healthPercent * 1.2})`,
                 } as React.CSSProperties
               }
               onPointerDown={(event) => startDrag(event, character)}
@@ -312,6 +349,7 @@ export const DndOverlay = ({
               data-character-id={character.id}
               data-x={position.x}
               data-y={position.y}
+              data-hp-percent={Math.round(healthPercent)}
             >
               <span className="dnd-token__avatar" aria-hidden="true">
                 {character.avatarUrl ? (
@@ -323,7 +361,10 @@ export const DndOverlay = ({
               <span className="dnd-token__name">{character.name}</span>
               <span className="dnd-token__hp">
                 <span className="dnd-token__hp-track" aria-hidden="true">
-                  <span style={{ width: `${healthPercent}%` }} />
+                  <span
+                    className="dnd-token__hp-fill"
+                    style={{ width: `${healthPercent}%` }}
+                  />
                 </span>
                 <span data-testid={`hp-${character.id}`}>
                   {health.current} / {health.max}
@@ -348,18 +389,18 @@ export const DndOverlay = ({
         </div>
       )}
 
-      {socket && ownCharacter && (
+      {socket && ownCharacter && visibleSheetCharacter !== ownCharacter.id && (
         <SheetBridge
           win={win}
           session={session}
           socket={socket}
           characterId={ownCharacter.id}
-          visible={openCharacterId === ownCharacter.id}
+          visible={false}
           characterApiAuthorized={room.lss.authorized}
           onClose={() => setOpenCharacterId(null)}
         />
       )}
-      {socket && session.role === "gm" && visibleSheetCharacter && (
+      {socket && visibleSheetCharacter && (
         <SheetBridge
           key={visibleSheetCharacter}
           win={win}
@@ -381,6 +422,18 @@ export const DndOverlay = ({
         />
       )}
 
+      {charactersOpen && (
+        <CharactersPanel
+          win={win}
+          session={session}
+          initialEditId={editCharacterId}
+          onClose={() => {
+            setCharactersOpen(false);
+            setEditCharacterId(null);
+          }}
+        />
+      )}
+
       <section
         className={`dnd-chat ${chatOpen ? "is-open" : ""}`}
         aria-label="Чат бросков"
@@ -399,21 +452,63 @@ export const DndOverlay = ({
             {room.chat.length === 0 ? (
               <p>Броски из листов появятся здесь.</p>
             ) : (
-              room.chat.slice(-30).map((message) => (
-                <article
-                  key={message.id}
-                  className="dnd-chat__message"
-                  data-roll-id={message.id}
-                >
-                  <strong>
-                    {message.characterName} · {message.total}
-                  </strong>
-                  <span>{message.title}</span>
-                  <small>
-                    {message.breakdown} = {message.total}
-                  </small>
-                </article>
-              ))
+              room.chat.slice(-30).map((message) => {
+                const rolls =
+                  message.rolls ||
+                  (message.total !== undefined
+                    ? [
+                        {
+                          title: message.title,
+                          formula: message.formula || "",
+                          breakdown: message.breakdown || "",
+                          total: message.total,
+                        },
+                      ]
+                    : []);
+                return (
+                  <article
+                    key={message.id}
+                    className={`dnd-chat__message is-${message.kind || "roll"}`}
+                    data-roll-id={message.id}
+                    data-message-kind={message.kind || "roll"}
+                  >
+                    <header className="dnd-chat__message-header">
+                      <strong>{message.characterName}</strong>
+                      <small>
+                        {message.kind === "spell" ? "Заклинание" : "Бросок"}
+                      </small>
+                    </header>
+                    <h3>{message.title}</h3>
+                    {message.details?.map((detail) => (
+                      <span className="dnd-chat__detail" key={detail}>
+                        {detail}
+                      </span>
+                    ))}
+                    {message.description && (
+                      <p className="dnd-chat__description">
+                        {message.description}
+                      </p>
+                    )}
+                    {rolls.map((roll, index) => (
+                      <div
+                        className="dnd-chat__roll"
+                        key={`${roll.title}-${index}`}
+                      >
+                        <div className="dnd-chat__roll-heading">
+                          {roll.title !== message.title && (
+                            <span>{roll.title}</span>
+                          )}
+                          <strong>{roll.total}</strong>
+                        </div>
+                        {roll.formula && <small>{roll.formula}</small>}
+                        {roll.breakdown && roll.breakdown !== roll.formula && (
+                          <small>{roll.breakdown}</small>
+                        )}
+                      </div>
+                    ))}
+                  </article>
+                );
+              })
             )}
           </div>
         )}

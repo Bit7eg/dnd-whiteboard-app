@@ -404,9 +404,149 @@ try {
   await player.getByRole("button", { name: "Войти за стол" }).waitFor();
   await loginUi(player, firstBoardName, "alice", resetPlayerPassword);
   await player.getByTestId("token-hero-one").waitFor({ timeout: 45_000 });
-  const playerCookie = await cookieFrom(playerContext);
+  let playerCookie = await cookieFrom(playerContext);
   console.log(
     "PASS player password reset revokes old HTTP and Socket.IO sessions",
+  );
+
+  const ordinaryPlayerSocket = await connectSocket(playerCookie);
+  ordinaryPlayerSocket.emit("join-room", firstBoard.id);
+  const ordinaryCharacters = await request(
+    `/api/dnd/boards/${firstBoard.id}/characters`,
+    { cookie: playerCookie },
+  );
+  assert.equal(ordinaryCharacters.response.status, 403);
+  assert.equal(
+    await player.getByRole("button", { name: "Токены", exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await player.getByRole("button", { name: "+ Персонаж" }).count(),
+    0,
+  );
+  await eventually(
+    () =>
+      player.evaluate(
+        () =>
+          window.collab?.excalidrawAPI?.getAppState().viewModeEnabled === true,
+      ),
+    "Ordinary player did not enter view-only mode",
+  );
+
+  await playersDialog
+    .getByTestId("player-alice")
+    .getByRole("button", { name: "Изменить" })
+    .click();
+  await playersDialog.locator("select").selectOption("trusted");
+  await playersDialog
+    .getByRole("button", { name: "Сохранить изменения" })
+    .click();
+  await eventually(
+    async () =>
+      (
+        await request("/api/dnd/auth/session", { cookie: playerCookie })
+      ).response.status === 401,
+    "Changing the player role did not revoke the old session",
+  );
+  await eventually(
+    () => !ordinaryPlayerSocket.connected,
+    "Changing the player role did not disconnect the old socket",
+  );
+  await player.reload();
+  await player.getByRole("button", { name: "Войти за стол" }).waitFor();
+  await loginUi(player, firstBoardName, "alice", resetPlayerPassword);
+  await player.getByTestId("token-hero-one").waitFor({ timeout: 45_000 });
+  await player.getByRole("button", { name: "Токены", exact: true }).waitFor();
+  assert.equal(
+    await player.getByRole("button", { name: "Игроки", exact: true }).count(),
+    0,
+  );
+  await eventually(
+    () =>
+      player.evaluate(
+        () =>
+          window.collab?.excalidrawAPI?.getAppState().viewModeEnabled === false,
+      ),
+    "Trusted player stayed in view-only mode",
+  );
+  playerCookie = await cookieFrom(playerContext);
+  const trustedSession = await request("/api/dnd/auth/session", {
+    cookie: playerCookie,
+  });
+  assert.equal(trustedSession.payload.role, "trusted");
+  assert.equal(trustedSession.payload.characterId, "hero-one");
+  for (const [route, method, body] of [
+    [`/api/dnd/boards/${firstBoard.id}/players`, "GET", undefined],
+    [
+      `/api/dnd/boards/${firstBoard.id}/players/${playerId}`,
+      "PATCH",
+      { role: "player" },
+    ],
+    [`/api/dnd/boards/${firstBoard.id}/lss`, "GET", undefined],
+    [
+      `/api/dnd/boards/${firstBoard.id}`,
+      "PATCH",
+      { name: "Захваченная доска" },
+    ],
+    [
+      `/api/dnd/boards/${firstBoard.id}/characters/hero-one`,
+      "PATCH",
+      { name: "Захват" },
+    ],
+  ]) {
+    const forbidden = await request(route, {
+      method,
+      body,
+      cookie: playerCookie,
+    });
+    assert.equal(forbidden.response.status, 403, route);
+  }
+  const trustedSocket = await connectSocket(playerCookie);
+  trustedSocket.emit("join-room", firstBoard.id);
+  const addedByTrusted = await trustedSocket.emitWithAck("dnd:token:add", {
+    name: "Союзник",
+  });
+  assert.equal(addedByTrusted.ok, true, JSON.stringify(addedByTrusted));
+  const movedByTrusted = await trustedSocket.emitWithAck("dnd:token:move", {
+    characterId: addedByTrusted.characterId,
+    x: 612,
+    y: 345,
+  });
+  assert.equal(movedByTrusted.ok, true);
+  const openedByTrusted = await trustedSocket.emitWithAck("dnd:sheet:open", {
+    characterId: "hero-one",
+  });
+  assert.equal(openedByTrusted.ok, true);
+  const patchedByTrusted = await request(
+    `/api/dnd/boards/${firstBoard.id}/characters/${addedByTrusted.characterId}`,
+    {
+      method: "PATCH",
+      cookie: playerCookie,
+      body: {
+        name: "Проверенный союзник",
+        sheetUrl: "/mock-sheet/trusted-npc",
+      },
+    },
+  );
+  assert.equal(patchedByTrusted.response.status, 200);
+  assert.equal(patchedByTrusted.payload.id, "trusted-npc");
+  const trustedSceneSocket = await connectSocket(playerCookie, "scene");
+  trustedSceneSocket.emit("join-room", firstBoard.id);
+  trustedSceneSocket.emit(
+    "server-broadcast",
+    firstBoard.id,
+    Buffer.from("trusted-player-scene"),
+    new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+  );
+  await eventually(
+    async () =>
+      Boolean(
+        JSON.parse(readFileSync(dataFile, "utf8")).boards[firstBoard.id].scene,
+      ),
+    "Trusted player scene was not persisted",
+  );
+  console.log(
+    "PASS trusted-player editing rights, GM-only controls and role-change revocation",
   );
 
   const secondCreated = await request("/api/dnd/owner/boards", {
@@ -536,8 +676,10 @@ try {
   firstSceneSocket.emit("join-room", firstBoard.id);
   secondSceneSocket.emit("join-room", secondBoard.id);
   await Promise.all(sceneJoins);
-  firstSceneSocket.on("client-broadcast", () => {
-    firstReceivedForeignScene = true;
+  firstSceneSocket.on("client-broadcast", (encrypted) => {
+    if (Buffer.from(encrypted).toString() === "second-board-scene") {
+      firstReceivedForeignScene = true;
+    }
   });
   secondSceneSocket.emit(
     "server-broadcast",

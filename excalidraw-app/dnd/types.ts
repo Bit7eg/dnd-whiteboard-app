@@ -3,7 +3,7 @@ import type {
   HealthChangedPayload,
 } from "@longstoryshort/vtt-sdk";
 
-export type DndRole = "gm" | "player";
+export type DndRole = "gm" | "trusted" | "player";
 
 export interface DndSession {
   roomId: string;
@@ -28,9 +28,17 @@ export interface DndCharacter {
 export interface DndPlayer {
   id: string;
   login: string;
+  role: "player" | "trusted";
   characterId: string;
   characterName: string;
   sheetUrl: string;
+  avatarUrl: string | null;
+}
+
+export interface DndManagedCharacter {
+  id: string;
+  name: string;
+  sheetUrl: string | null;
   avatarUrl: string | null;
 }
 
@@ -42,14 +50,26 @@ export interface DndOwnerBoard {
   mustChangePassword: boolean;
 }
 
-export interface DndChatMessage {
-  id: string;
-  characterId: string;
-  characterName: string;
+export interface DndChatRoll {
   title: string;
   formula: string;
   breakdown: string;
   total: string;
+}
+
+export interface DndChatMessage {
+  id: string;
+  characterId: string;
+  characterName: string;
+  kind?: "roll" | "spell";
+  title: string;
+  description?: string;
+  details?: string[];
+  rolls?: DndChatRoll[];
+  // Boards created before spell cards store a roll directly on the message.
+  formula?: string;
+  breakdown?: string;
+  total?: string;
   timestamp: number;
 }
 

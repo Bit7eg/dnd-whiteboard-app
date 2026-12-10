@@ -37,6 +37,13 @@ const clean = (value, maximum = 160) =>
     .replace(/[\u0000-\u001f\u007f]/g, "")
     .slice(0, maximum);
 
+const cleanMultiline = (value, maximum = 6000) =>
+  String(value || "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .trim()
+    .slice(0, maximum);
+
 export const createLssIntegration = ({
   boards,
   clientId,
@@ -380,36 +387,82 @@ export const createLssIntegration = ({
     return true;
   };
 
-  const appendRoll = (board, eventId, characterId, roll, index = null) => {
-    const character = board.characters.find(
-      (entry) => entry.id === characterId,
-    );
+  const normalizeRoll = (roll) => {
     const record = roll?.record;
     if (
-      !character ||
       typeof record?.notation !== "string" ||
       !Number.isFinite(record?.total)
     ) {
+      return null;
+    }
+    const notation = clean(record.notation, 500);
+    const display = roll?.display || {};
+    return {
+      title: clean(display.title || "Бросок", 160),
+      formula: clean(record.formula || notation, 500),
+      breakdown: notation,
+      total: String(record.total),
+    };
+  };
+
+  const eventMessageId = (key) =>
+    `lss-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
+
+  const appendRoll = (board, eventId, characterId, roll) => {
+    const character = board.characters.find(
+      (entry) => entry.id === characterId,
+    );
+    const normalized = normalizeRoll(roll);
+    if (!character || !normalized) {
       return;
     }
-    const key = `${characterId}:${eventId}:${index ?? "roll"}`;
+    const key = `${characterId}:${eventId}:roll`;
     if (!rememberEvent(board, key)) {
       return;
     }
-    const id = `lss-${createHash("sha256")
-      .update(key)
-      .digest("hex")
-      .slice(0, 24)}`;
-    const notation = clean(record.notation, 160);
-    const display = roll?.display || {};
     board.chat.push({
-      id,
+      id: eventMessageId(key),
       characterId,
       characterName: character.name,
-      title: clean(display.title || "Бросок", 160),
-      formula: clean(record.formula || notation, 160),
-      breakdown: notation,
-      total: String(record.total),
+      kind: "roll",
+      title: normalized.title,
+      rolls: [normalized],
+      timestamp: Date.now(),
+    });
+    board.chat = board.chat.slice(-200);
+    applyEvent(board);
+  };
+
+  const appendSpell = (board, eventId, characterId, spell, rolls) => {
+    const character = board.characters.find(
+      (entry) => entry.id === characterId,
+    );
+    if (!character || !spell || typeof spell !== "object") {
+      return;
+    }
+    const key = `${characterId}:${eventId}:spell`;
+    if (!rememberEvent(board, key)) {
+      return;
+    }
+    const details = [];
+    const castLevel = Number(spell.castLevel);
+    if (Number.isInteger(castLevel) && castLevel >= 0) {
+      details.push(
+        castLevel === 0 ? "Заговор" : `Круг сотворения: ${castLevel}`,
+      );
+    }
+    if (spell.payment === "ritual") {
+      details.push("Ритуал");
+    }
+    board.chat.push({
+      id: eventMessageId(key),
+      characterId,
+      characterName: character.name,
+      kind: "spell",
+      title: clean(spell.name || "Заклинание", 160),
+      description: cleanMultiline(spell.card?.description),
+      details,
+      rolls: rolls.map(normalizeRoll).filter(Boolean),
       timestamp: Date.now(),
     });
     board.chat = board.chat.slice(-200);
@@ -431,24 +484,7 @@ export const createLssIntegration = ({
       typeof data?.characterId === "string" &&
       Array.isArray(data?.rolls)
     ) {
-      data.rolls.forEach((roll, index) => {
-        const display = roll?.display || {};
-        appendRoll(
-          board,
-          data.id,
-          data.characterId,
-          {
-            ...roll,
-            display: {
-              ...display,
-              title:
-                display.title ||
-                `Заклинание ${clean(data.spell?.name || "", 120)}`,
-            },
-          },
-          index,
-        );
-      });
+      appendSpell(board, data.id, data.characterId, data.spell, data.rolls);
     }
   };
 

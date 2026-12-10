@@ -144,7 +144,8 @@
     > span {
       display: block;
       height: 100%;
-      background: oklch(0.48 0.13 145);
+      background: var(--hp-color, oklch(0.48 0.13 145));
+      transition: width 180ms ease, background-color 180ms ease;
     }
   }
 }
@@ -260,26 +261,93 @@
 
   &__message {
     display: grid;
-    gap: 3px;
-    padding: 10px 0;
+    gap: 5px;
+    padding: 12px 0;
     border-bottom: 1px solid oklch(0.87 0.015 90);
 
     &:last-child {
       border-bottom: 0;
     }
 
-    strong {
-      color: oklch(0.38 0.08 50);
-      font: 700 15px Georgia, serif;
-    }
-
-    span {
-      font-size: 13px;
+    h3 {
+      margin: 0;
+      color: oklch(0.31 0.05 50);
+      font: 700 15px/1.35 Georgia, serif;
     }
 
     small {
       color: oklch(0.4 0.025 100);
       font-size: 12px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    &.is-spell {
+      margin: 4px -6px;
+      padding: 12px 8px;
+      border: 1px solid oklch(0.82 0.035 85);
+      border-radius: 8px;
+      background: oklch(0.99 0.008 85);
+    }
+  }
+
+  &__message-header,
+  &__roll-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  &__message-header {
+    strong {
+      color: oklch(0.38 0.08 50);
+      font: 700 14px Georgia, serif;
+    }
+
+    small {
+      flex: 0 0 auto;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 9px;
+    }
+  }
+
+  &__detail {
+    width: fit-content;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: oklch(0.92 0.02 85);
+    color: oklch(0.4 0.035 70);
+    font-size: 11px;
+  }
+
+  &__description {
+    max-height: 220px;
+    margin: 4px 0;
+    overflow-y: auto;
+    color: oklch(0.34 0.025 80);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__roll {
+    display: grid;
+    gap: 2px;
+    margin-top: 4px;
+    padding-top: 7px;
+    border-top: 1px dashed oklch(0.84 0.02 85);
+
+    strong {
+      color: oklch(0.38 0.1 45);
+      font: 700 24px/1 Georgia, serif;
+    }
+
+    span {
+      font-size: 12px;
+      font-weight: 600;
     }
   }
 }
@@ -416,7 +484,8 @@
       font: 700 17px Georgia, serif;
     }
 
-    input {
+    input,
+    select {
       width: 100%;
       min-height: 44px;
       margin-top: 6px;
