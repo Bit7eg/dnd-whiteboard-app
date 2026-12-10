@@ -1,14 +1,20 @@
 .dnd-gate {
+  height: 100dvh;
   min-height: 100dvh;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  box-sizing: border-box;
   padding: 24px;
   background: oklch(0.24 0.025 155);
   color: oklch(0.96 0.015 85);
   font-family: Arial, sans-serif;
 
   &__panel {
+    flex-shrink: 0;
     width: min(100%, 480px);
+    margin-block: auto;
     padding: clamp(24px, 5vw, 48px);
     border: 1px solid oklch(0.56 0.045 80);
     border-radius: 16px;

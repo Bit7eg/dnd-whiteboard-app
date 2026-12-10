@@ -416,6 +416,46 @@ try {
   });
   assert.equal(secondCreated.response.status, 201);
   const secondBoard = secondCreated.payload;
+
+  await ownerPage.setViewportSize({ width: 1280, height: 640 });
+  await ownerPage.reload({ waitUntil: "domcontentloaded" });
+  await ownerPage.getByLabel("Ключ владельца сервера").fill(ownerKey);
+  await ownerPage.getByRole("button", { name: "Открыть панель" }).click();
+  await ownerPage.getByText(secondBoardName, { exact: true }).waitFor();
+  const ownerScroll = ownerPage.locator(".dnd-gate");
+  const ownerScrollHeight = await ownerScroll.evaluate((element) => ({
+    scroll: element.scrollHeight,
+    viewport: window.innerHeight,
+  }));
+  assert(
+    ownerScrollHeight.scroll > ownerScrollHeight.viewport,
+    "The owner scroll regression check requires overflowing content",
+  );
+  await ownerPage.screenshot({
+    path: path.join(artifacts, "owner-scroll-regression.png"),
+    fullPage: true,
+  });
+  await ownerPage.mouse.move(640, 320);
+  await ownerPage.mouse.wheel(0, 2000);
+  await eventually(
+    () => ownerScroll.evaluate((element) => element.scrollTop > 0),
+    "The owner panel did not scroll with multiple boards",
+  );
+  const footnoteInViewport = await ownerPage
+    .getByRole("link", { name: "Вернуться ко входу на доску" })
+    .evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= window.innerHeight;
+    });
+  assert.equal(footnoteInViewport, true);
+  await ownerPage
+    .getByRole("button", { name: "Сбросить мастера" })
+    .last()
+    .click();
+  await ownerPage.getByRole("heading", { name: "Сброс Gamemaster" }).waitFor();
+  await ownerPage.getByRole("button", { name: "Отмена" }).click();
+  console.log("PASS owner panel scrolling and controls with multiple boards");
+
   let secondGm = await loginApi(
     secondBoardName,
     "Gamemaster",
